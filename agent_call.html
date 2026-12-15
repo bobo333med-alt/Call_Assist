@@ -1,187 +1,1837 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" id="htmlRoot">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>الوكيل الصوتي المستقل | AI Call Center</title>
-<script src="https://gstatic.com"></script>
-<script src="https://gstatic.com"></script>
-<script src="https://gstatic.com"></script>
-<script src="https://jsdelivr.net"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#080d20">
+<title>Chat-Core - Translator</title>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
 <style>
 :root {
-  --bg: #090d16; --panel: #131b2e; --border: rgba(255,255,255,0.08);
-  --primary: #3b82f6; --success: #10b981; --danger: #ef4444; --purple: #8b5cf6; --text: #f8fafc;
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(255, 255, 255, 0.15);
+  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+  --glass-blur: blur(12px);
+  --text-main: #ffffff;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
-.header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.main { flex: 1; display: flex; flex-direction: column; max-width: 850px; width: 100%; margin: 0 auto; padding: 15px; gap: 15px; overflow: hidden; }
-.agent-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
-.avatar { width: 80px; height: 80px; border-radius: 50%; background: linear-gradient(135deg, var(--primary), var(--purple)); display: flex; align-items: center; justify-content: center; font-size: 36px; box-shadow: 0 0 25px rgba(59, 130, 246, 0.4); transition: 0.3s; }
-.avatar.active { animation: pulse 1.2s infinite; box-shadow: 0 0 40px rgba(16, 185, 129, 0.9); background: var(--success); }
-@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-.status-pill { font-size: 13px; padding: 5px 15px; border-radius: 20px; background: rgba(255,255,255,0.06); color: #94a3b8; }
-.customer-banner { font-size: 15px; color: #fbbf24; font-weight: bold; }
-.action-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.btn { padding: 12px 20px; border: none; border-radius: 10px; font-weight: bold; cursor: pointer; font-size: 14px; color: white; display: flex; align-items: center; gap: 8px; }
-.btn-campaign { background: var(--purple); }
-.btn-inbound { background: var(--success); }
-.btn-hangup { background: var(--danger); display: none; }
-.chat-box { flex: 1; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.bubble { max-width: 80%; padding: 10px 15px; border-radius: 14px; font-size: 14px; line-height: 1.5; }
-.bubble-ai { align-self: flex-start; background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3); color: #e0f2fe; }
-.bubble-user { align-self: flex-end; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1); color: #f8fafc; }
-.setup-bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; width: 100%; }
-.setup-bar input { padding: 8px 12px; border-radius: 8px; border: 1px solid #334155; background: #090d16; color: white; font-size: 12px; flex: 1; min-width: 180px; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background: radial-gradient(circle at 50% 0%, #2a1b54 0%, #0d082b 50%, #050312 100%);
+  color: var(--text-main);
+  display: flex; flex-direction: column; padding: 10px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  height: 100dvh; transition: opacity 0.3s;
+}
+.glass-panel {
+  background: var(--glass-bg); backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 0 20px rgba(255,255,255,0.05);
+  border-radius: 20px;
+}
+@keyframes pulse { 50% { transform: scale(1.1); } }
+
+#authOverlay {
+  position: fixed; inset: 0; background: transparent; display: flex;
+  flex-direction: column; align-items: center; justify-content: center;
+  z-index: 9999999; padding: 20px; overflow-y: auto;
+}
+.auth-lang-switch {
+  position: absolute; top: 20px; right: 20px; display: flex; gap: 8px;
+  background: var(--glass-bg); padding: 5px; border-radius: 12px;
+  backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border);
+}
+.lang-btn {
+  background: transparent; border: none; color: rgba(255,255,255,0.6);
+  padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: bold;
+  transition: 0.3s;
+}
+.lang-btn.active {
+  background: rgba(0, 240, 255, 0.2); color: #00f0ff;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+}
+.auth-box {
+  background: var(--glass-bg); backdrop-filter: var(--glass-blur);
+  padding: 30px 20px; border-radius: 24px; width: 100%; max-width: 350px;
+  box-shadow: var(--glass-shadow); border: 1px solid var(--glass-border);
+  text-align: center; margin: auto;
+}
+.auth-box h1 { color: #00f0ff; margin-bottom: 5px; font-size: 26px; text-shadow: 0 0 10px rgba(0,240,255,0.5); }
+.auth-box h2 { color: #fff; margin-bottom: 20px; font-size: 18px; font-weight: normal; }
+.auth-input {
+  width: 100%; padding: 14px; margin-bottom: 15px; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.3);
+  color: #fff; outline: none; font-size: 14px; transition: 0.3s;
+}
+.auth-input:focus { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0,240,255,0.2); }
+.auth-btn {
+  width: 100%; padding: 14px; border-radius: 12px; border: none;
+  background: linear-gradient(135deg, #00b09b, #96c93d); color: #fff;
+  font-weight: bold; cursor: pointer; margin-bottom: 10px;
+  transition: 0.3s; font-size: 15px; box-shadow: 0 4px 15px rgba(0,176,155,0.4);
+}
+.auth-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,176,155,0.6); }
+.auth-btn.outline {
+  background: transparent; border: 1px solid rgba(255,255,255,0.3); color: #fff;
+  box-shadow: none;
+}
+.auth-btn.outline:hover { background: rgba(255,255,255,0.1); transform: translateY(-2px); }
+.social-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.15);
+  background: rgba(255,255,255,0.05); color: #fff; font-weight: bold;
+  cursor: pointer; margin-bottom: 10px; transition: 0.3s; font-size: 14px;
+}
+.social-btn:hover { background: rgba(255,255,255,0.15); transform: translateY(-2px); }
+#authError { color: #ff6b6b; font-size: 13px; margin-bottom: 10px; min-height: 18px; word-wrap: break-word; }
+.divider { display: flex; align-items: center; margin: 20px 0; color: rgba(255,255,255,0.5); font-size: 12px; }
+.divider::before, .divider::after { content: ""; flex: 1; border-bottom: 1px solid rgba(255,255,255,0.1); margin: 0 10px; }
+
+.overlay {
+  position: fixed; inset: 0; background: #0d082b; display: flex;
+  flex-direction: column; align-items: center; justify-content: center;
+  gap: 15px; color: #fff; padding: 20px; z-index: 99999; overflow-y: auto;
+}
+#landingOverlay { background: radial-gradient(circle at 50% 0%, #2a1b54 0%, #0d082b 50%, #050312 100%); }
+#friendsOverlay { background: radial-gradient(circle at 50% 0%, #2a1b54 0%, #0d082b 50%, #050312 100%); }
+#chatOverlay { background: radial-gradient(circle at 50% 0%, #2a1b54 0%, #0d082b 50%, #050312 100%); z-index: 100000; }
+#callOverlay { background: #000; z-index: 100001; padding: 0; gap: 0; }
+
+.overlay h1 { font-size: 32px; color: #00f0ff; margin-bottom: 5px; text-shadow: 0 0 15px rgba(0,240,255,0.4); }
+.overlay h2 { font-size: 20px; color: #fff; margin-bottom: 15px; font-weight: normal; }
+.mode-btn {
+  padding: 16px 20px; font-size: 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1);
+  color: #fff; cursor: pointer; width: 100%; max-width: 280px; font-weight: bold;
+  display: flex; align-items: center; justify-content: space-between;
+  backdrop-filter: blur(10px); transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  box-shadow: inset 0 0 10px rgba(255,255,255,0.05), 0 4px 15px rgba(0,0,0,0.2);
+  background: rgba(255,255,255,0.03);
+}
+.mode-btn:active { transform: scale(0.96); }
+#btnLocal { border-color: rgba(138, 43, 226, 0.4); background: linear-gradient(90deg, rgba(138,43,226,0.1), rgba(0,0,0,0)); }
+#btnFriends { border-color: rgba(255, 165, 0, 0.4); background: linear-gradient(90deg, rgba(255,165,0,0.1), rgba(0,0,0,0)); position: relative; }
+#btnLogout { border-color: rgba(255, 69, 0, 0.4); background: linear-gradient(90deg, rgba(255,69,0,0.1), rgba(0,0,0,0)); margin-top: 20px; }
+
+.join-form {
+  display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 320px;
+  background: var(--glass-bg); padding: 25px 20px; border-radius: 24px;
+  backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow); align-items: stretch;
+}
+.join-form input[type="text"] {
+  padding: 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(0,0,0,0.3); color: #fff; font-size: 14px; outline: none; transition: 0.3s;
+}
+.join-form input:focus { border-color: #00f0ff; }
+.join-form button {
+  padding: 14px; border-radius: 12px; border: none; color: #fff;
+  cursor: pointer; font-weight: bold; font-size: 15px; transition: 0.3s;
+}
+
+.top-header { display: flex; justify-content: center; align-items: center; width: 100%; margin-bottom: 10px; flex-shrink: 0; position: relative; z-index: 10001; }
+.top-bar {
+  display: flex; justify-content: space-between; align-items: center;
+  background: var(--glass-bg); padding: 8px 15px; border-radius: 16px;
+  width: 95%; max-width: 400px; backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+}
+.user-section { display: flex; align-items: center; gap: 6px; }
+.lang-select {
+  padding: 0 5px; border-radius: 8px; background: rgba(0,0,0,0.3); color: #fff;
+  border: 1px solid rgba(255,255,255,0.1); font-size: 10px; outline: none;
+  width: 85px !important; height: 28px; text-align: center;
+}
+.mic-btn {
+  width: 32px; height: 32px; border-radius: 50%; border: none; color: #fff;
+  font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  transition: all 0.3s; box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+}
+.mic-btn.blue { background: #6366f1; } .mic-btn.green { background: #10b981; }
+.mic-btn.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239,68,68,0.6); }
+.mic-btn:disabled { background: #475569 !important; opacity: 0.5; }
+
+#avatar-wrap { width: 100px; height: 100px; margin: 0 auto 10px; position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; cursor: pointer; transition: all 0.3s; }
+#avatar-container { width: 90px; height: 90px; border-radius: 50%; overflow: hidden; background: #1e293b; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 20px rgba(0,240,255,0.2); z-index: 1; transition: all 0.3s; border: 2px solid rgba(255,255,255,0.2); }
+#avatar-logo, #avatar-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+#avatar-video { display: none; }
+#avatar-wrap.fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; background: #000; }
+#avatar-wrap.fullscreen #avatar-container { width: 100vw; height: 100vh; border-radius: 0 !important; background: transparent; box-shadow: none; border: none; }
+#avatar-wrap.fullscreen #avatar-logo, #avatar-wrap.fullscreen #avatar-video { object-fit: contain; width: 100vw; height: 100vh; }
+#avatar-wrap.fullscreen #closeFullscreen { display: flex; }
+#removeAvatarBtn { display: none; position: absolute; top: 50%; right: -15px; transform: translateY(-50%); width: 24px; height: 24px; border-radius: 50%; background: #000; border: 2px solid #fff; cursor: pointer; z-index: 999; color: white; font-weight: bold; font-size: 14px; align-items: center; justify-content: center; }
+#closeFullscreen { display: none; position: fixed; background: #e57373; border: none; width: 50px; height: 50px; border-radius: 50%; cursor: pointer; z-index: 10000; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); top: 80px; right: 20px; }
+.inner-white-dot { width: 14px; height: 14px; background: #fff; border-radius: 50%; }
+
+.chat-container { position: relative; flex: 1; display: flex; flex-direction: column; margin-bottom: 10px; min-height: 100px; }
+#chat { flex: 1; background: var(--glass-bg); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); border-radius: 20px; padding: 15px; overflow-y: auto; }
+.msg { padding: 12px 16px; border-radius: 16px; margin-bottom: 8px; max-width: 85%; line-height: 1.6; word-wrap: break-word; font-size: 15px; transition: opacity 0.2s; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+.msg:active { opacity: 0.7; }
+.user-a { background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(79, 70, 229, 0.9)); margin-right: auto; border-bottom-right-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
+.user-b { background: linear-gradient(135deg, rgba(16, 185, 129, 0.9), rgba(5, 150, 105, 0.9)); margin-left: auto; border-bottom-left-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
+.bot { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); margin: 0 auto 8px auto; text-align: center; font-style: italic; font-size: 13px; cursor: default; backdrop-filter: blur(5px); }
+.lang-tag { display: inline-block; font-size: 10px; padding: 2px 6px; background: rgba(255,255,255,0.15); border-radius: 6px; margin-right: 6px; opacity: 0.8; font-weight: bold; }
+#clearBtn { position: absolute; bottom: 2px; left: 10px; width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+#clearBtn svg { fill: #2d3748; width: 16px; height: 16px; }
+
+#imagePreviewContainer { display: none; position: absolute; bottom: 60px; right: 10px; background: var(--glass-bg); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); border-radius: 12px; padding: 5px; align-items: center; gap: 8px; z-index: 1000; box-shadow: var(--glass-shadow); }
+#imagePreview { width: 45px; height: 45px; border-radius: 8px; object-fit: cover; }
+#cancelImageBtn { background: #dc2626; color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
+
+.row { display: flex; gap: 8px; align-items: center; flex-shrink: 0; position: relative; }
+input[type=text] { flex: 1; padding: 12px 15px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.3); color: #fff; font-size: 14px; order: 3; outline: none; backdrop-filter: blur(5px); }
+input[type=text]:focus { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0,240,255,0.1); }
+button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; width: 42px; height: 42px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+#musicBtn { background: rgba(255,255,255,0.1); color: #fff; order: 1; font-size: 18px; border: 1px solid rgba(255,255,255,0.2); }
+#mediaBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); color: #ffffff; order: 2; font-size: 24px; width: 38px; height: 38px; padding-bottom: 2px; font-weight: normal; }
+#sendBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); order: 4; color: #fff; }
+#sendBtn svg { width: 20px; height: 20px; fill: white; transform: translateX(-2px) translateY(2px); }
+#stopAudioBtn { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; outline: none; }
+#stopAudioBtn svg { fill: #2d3748; width: 14px; height: 14px; }
+#status { text-align: center; font-size: 13px; color: #00f0ff; margin-top: 6px; min-height: 18px; font-weight: bold; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
+
+.extra-controls { display: flex; gap: 8px; margin-bottom: 10px; justify-content: center; flex-wrap: wrap; width: 100%; padding: 0 5px; align-items: center; }
+.extra-controls button, .extra-controls select { padding: 8px 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); color: #fff; font-size: 11px; cursor: pointer; outline: none; white-space: nowrap; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); transition: 0.3s; }
+.extra-controls button:active { transform: scale(0.95); }
+.toggle-btn { background: rgba(255,255,255,0.1) !important; color: white !important; transition: 0.3s; border: 1px solid rgba(255,255,255,0.2) !important; }
+.toggle-btn.active { background: rgba(16, 185, 129, 0.3) !important; border-color: #10b981 !important; color: #10b981 !important; box-shadow: 0 0 10px rgba(16,185,129,0.2); }
+.btn-back { background: rgba(239, 68, 68, 0.3) !important; border-color: #ef4444 !important; color: #fff !important; }
+
+#actionMenu { display: none; position: fixed; background: rgba(30, 41, 59, 0.8); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.15); border-radius: 16px; padding: 12px; z-index: 2000; flex-direction: column; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+.action-btn { padding: 10px 15px; border-radius: 10px; border: none; background: rgba(255,255,255,0.05); color: #fff; font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: 0.2s; }
+.action-btn:hover { background: rgba(255,255,255,0.15); }
+
+#musicMenu { display: none; position: fixed; background: rgba(30, 41, 59, 0.8); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.15); border-radius: 16px; padding: 12px; z-index: 2000; width: 220px; max-height: 300px; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+#musicMenu h4 { font-size: 13px; margin-bottom: 10px; text-align: center; color: #00f0ff; }
+.music-item { padding: 8px; border-radius: 8px; cursor: pointer; font-size: 13px; margin-bottom: 5px; background: rgba(255,255,255,0.05); display: flex; justify-content: space-between; align-items: center; transition: 0.2s; }
+.music-item:hover { background: rgba(255,255,255,0.15); } .music-item.active { background: rgba(0, 240, 255, 0.2); color: #00f0ff; font-weight: bold; border: 1px solid rgba(0,240,255,0.3); }
+.music-item.add-more, .music-item.stop-btn, .music-item.pause-btn { text-align: center; font-weight: bold; justify-content: center; }
+.music-item.add-more { background: rgba(34, 197, 94, 0.2); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
+.music-item.stop-btn { background: rgba(153, 27, 27, 0.3); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); margin-bottom: 8px; }
+.music-item.pause-btn { background: rgba(71, 85, 105, 0.5); margin-bottom: 8px; }
+.song-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; direction: ltr; }
+.delete-song { color: #ef4444; font-weight: bold; padding: 0 6px; font-size: 15px; }
+
+#friendsOverlay .join-form { max-width: 360px; }
+#frMyCode { color: #00f0ff; letter-spacing: 3px; font-size: 20px; text-shadow: 0 0 10px rgba(0,240,255,0.4); }
+#frCopyCode { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 8px 12px; border-radius: 8px; cursor: pointer; transition: 0.3s; }
+#frCopyCode:hover { background: rgba(255,255,255,0.2); }
+#frAddBtn { background: linear-gradient(135deg, #11998e, #38ef7d); border: none; color: #fff; padding: 0 15px; border-radius: 12px; cursor: pointer; font-size: 18px; }
+#frMsg { color: #fbbf24; }
+#frRequestsBox { background: rgba(0,0,0,0.2); border-radius: 12px; padding: 10px; margin-top: 5px; }
+#frRequests > div, #frList > div { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.05); border-radius: 10px; padding: 8px 10px; }
+#frRequests button, #frList button { border-radius: 6px; padding: 4px 8px; font-size: 11px; border: none; font-weight: bold; cursor: pointer; transition: 0.2s; }
+#frRequests button:active, #frList button:active { transform: scale(0.9); }
+
+#chMsgs { background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); border-radius: 16px; }
+#chMsgs > div { border-radius: 12px; font-size: 14px; padding: 10px 14px; }
+#chInput { border-radius: 20px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); color: #fff; padding: 12px 15px; }
+#chSend { background: linear-gradient(135deg, #4568dc, #b06ab3); border-radius: 50%; width: 46px; height: 46px; box-shadow: 0 4px 15px rgba(69,104,220,0.3); }
+#chMic { background: #10b981; border-radius: 50%; width: 46px; height: 46px; border: none; color: white; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(16,185,129,0.3); transition: 0.2s; }
+#chTranslateToggle { min-width:44px; height:44px; border:0; border-radius:12px; background:#475569; color:#fff; cursor:pointer; }
+#chTranslateToggle.active { background:#059669; box-shadow:0 0 0 2px rgba(16,185,129,.35); }
+#chMic.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239,68,68,0.6); }
+#chBack { background: rgba(255,255,255,0.1); border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); padding: 8px 12px; }
+
+.checkbox-row { display: flex; align-items: center; gap: 8px; justify-content: center; font-size: 13px; color: rgba(255,255,255,0.7); cursor: pointer; }
+.checkbox-row input { width: 18px; height: 18px; cursor: pointer; accent-color: #00f0ff; }
+
+/* Call UI */
+#callOverlay { display: none; position: fixed; inset: 0; z-index: 100001; background: #000; flex-direction: column; }
+#callRemoteVideo { flex: 1; width: 100%; height: 100%; object-fit: cover; background: #111; }
+#callLocalVideo { position: absolute; bottom: 100px; right: 20px; width: 100px; height: 140px; object-fit: cover; border-radius: 12px; border: 2px solid rgba(255,255,255,0.3); background: #1e293b; z-index: 10; }
+.call-controls { position: absolute; bottom: 20px; left: 0; right: 0; display: flex; justify-content: center; gap: 15px; z-index: 20; padding: 0 20px; }
+.call-btn { width: 55px; height: 55px; border-radius: 50%; border: none; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.4); transition: 0.2s; }
+.call-btn.end { background: #ef4444; }
+.call-btn.toggle { background: rgba(255,255,255,0.2); backdrop-filter: blur(5px); }
+.call-btn.toggle.off { background: #ef4444; }
+.call-btn.translate { background: #10b981; }
+.call-btn.translate.active { background: #f59e0b; }
+#callStatus { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 5px 15px; border-radius: 20px; font-size: 13px; color: #fff; z-index: 20; text-align: center; width: max-content; max-width: 90%; }
+#callLangSelect { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); backdrop-filter: blur(10px); color: #fff; border: 1px solid rgba(255,255,255,0.3); padding: 5px 15px; border-radius: 20px; font-size: 13px; outline: none; z-index: 20; text-align: center; width: max-content; max-width: 90%; }
+#callTranslateBox { position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%); width: 90%; max-width: 400px; background: rgba(0,0,0,0.7); backdrop-filter: blur(10px); border-radius: 15px; padding: 10px; z-index: 15; display: none; flex-direction: column; gap: 5px; }
+#callTransOriginal { font-size: 13px; color: #ccc; direction: auto; }
+#callTransTranslated { font-size: 15px; color: #00f0ff; font-weight: bold; direction: auto; }
+
+#inviteToast { display: none; position: fixed; top: 20px; left: 50%; transform: translateX(-50%); width: 90%; max-width: 360px; background: rgba(30,41,59,0.9); backdrop-filter: blur(15px); border: 1px solid rgba(255,165,0,0.5); border-radius: 16px; padding: 15px; z-index: 9999990; box-shadow: 0 10px 30px rgba(0,0,0,0.5); font-size: 14px; color: #fff; }
+#inviteText { margin-bottom: 12px; font-weight: bold; }
+
+/* CHAT-CORE GLOBAL — Liquid Glass visual layer. Existing DOM IDs and handlers remain intact. */
+:root{
+ --glass-bg:rgba(255,255,255,.075);--glass-border:rgba(190,225,255,.22);
+ --glass-shadow:0 18px 55px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12);
+ --glass-blur:blur(22px);--text-main:#f4f8ff;
+ --cc-cyan:#69e7ff;--cc-violet:#9d8bff;--cc-mint:#79f3d0;
+}
+html,body{background:#080d20!important;color:#f4f8ff}
+body{background:radial-gradient(ellipse at 12% 8%,rgba(54,128,191,.30),transparent 38%),radial-gradient(ellipse at 88% 18%,rgba(116,75,190,.30),transparent 34%),radial-gradient(ellipse at 50% 100%,rgba(20,130,130,.18),transparent 42%),#080d20!important}
+.glass-panel,.auth-box,.overlay>div,.top-bar,.user-section,.chat-container,#chat,#chMsgs,#frRequestsBox,#actionMenu,#imagePreviewContainer,.extra-controls,.status-text,.row#inputRow,.mode-btn,.social-btn,.lang-select,.call-controls,#callTranslateBox,#inviteToast{
+ background:linear-gradient(145deg,rgba(255,255,255,.105),rgba(255,255,255,.035))!important;
+ border:1px solid rgba(202,231,255,.19)!important;box-shadow:var(--glass-shadow)!important;
+ backdrop-filter:blur(24px) saturate(145%)!important;-webkit-backdrop-filter:blur(24px) saturate(145%)!important;
+}
+.auth-box{border-radius:30px!important;padding:32px 24px!important;max-width:390px!important}
+.auth-box h1,.overlay h1{background:linear-gradient(100deg,#e9fbff,#76e8ff 45%,#b4a5ff);-webkit-background-clip:text;background-clip:text;color:transparent!important;text-shadow:none!important;letter-spacing:.3px}
+.auth-input,.lang-select,#chInput,#textInput,#callLangSelect,select,input[type=text],input[type=email],input[type=password]{
+ background:rgba(5,12,30,.48)!important;border:1px solid rgba(184,222,255,.2)!important;color:#f7fbff!important;border-radius:15px!important;outline:none!important;
+}
+.auth-input:focus,#chInput:focus,#textInput:focus{border-color:rgba(105,231,255,.8)!important;box-shadow:0 0 0 3px rgba(105,231,255,.12)!important}
+.auth-btn,.mode-btn,.btn,.action-btn,.toggle-btn,.btn-back,.call-btn,.mic-btn,#sendBtn,#chSend,#chMic,#chTranslateToggle,#frAddBtn{
+ border-radius:16px!important;transition:transform .18s ease,filter .18s ease,box-shadow .18s ease!important;
+}
+.auth-btn,.auth-btn:not(.outline){background:linear-gradient(115deg,#238f9f,#586bd5 58%,#8d70ce)!important;box-shadow:0 10px 28px rgba(68,136,208,.25)!important}
+.auth-btn.outline{background:rgba(255,255,255,.045)!important;border:1px solid rgba(220,240,255,.22)!important}
+.mode-btn{min-height:64px!important;border-radius:21px!important;max-width:340px!important}
+.mode-btn:hover,.auth-btn:hover,.social-btn:hover,.btn:hover,.call-btn:hover{filter:brightness(1.13);transform:translateY(-2px)}
+.top-header{padding:8px 4px!important}
+.top-bar{border-radius:22px!important;padding:10px!important;gap:12px!important}
+.user-section{border-radius:17px!important;padding:8px 10px!important}
+.mic-btn{width:48px!important;height:48px!important;border:1px solid rgba(255,255,255,.2)!important;box-shadow:0 8px 24px rgba(0,0,0,.25)!important}
+.extra-controls{border-radius:20px!important;padding:10px!important;gap:8px!important}
+.chat-container{border-radius:25px!important;overflow:hidden!important}
+#chat{background:transparent!important}
+#chat>div{border:1px solid rgba(205,230,255,.12)!important;box-shadow:0 8px 24px rgba(0,0,0,.16)!important;backdrop-filter:blur(12px)}
+#inputRow{border-radius:24px!important;padding:9px!important;gap:8px!important}
+#textInput{min-height:48px!important;padding:13px 16px!important}
+#sendBtn,#chSend{background:linear-gradient(135deg,#29a9b9,#596fe0 60%,#9674d8)!important;border:1px solid rgba(255,255,255,.24)!important}
+#mediaBtn,#musicBtn{background:rgba(255,255,255,.10)!important;border:1px solid rgba(255,255,255,.17)!important}
+#chTranslateToggle.active,.toggle-btn.active{background:linear-gradient(135deg,#128f91,#4f91cb)!important;box-shadow:0 0 22px rgba(71,220,210,.2)!important}
+#callOverlay{background:radial-gradient(ellipse at 50% 15%,#182c4d,#050914 68%)!important}
+#callStatus,#callLangSelect,#callTranslateBox{border:1px solid rgba(255,255,255,.2)!important;box-shadow:0 12px 40px rgba(0,0,0,.35)!important}
+#callTranslateBox{background:rgba(7,15,34,.72)!important;backdrop-filter:blur(22px)!important}
+#callTransTranslated{color:#8cecff!important}
+#inviteToast{border-radius:22px!important}
+button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!important}
+@media(max-width:600px){body{padding:7px;padding-bottom:calc(7px + env(safe-area-inset-bottom))}.auth-box{padding:27px 19px!important}.top-bar{gap:7px!important;padding:7px!important}.user-section{padding:7px!important}.lang-select{max-width:105px!important;font-size:12px!important}.mic-btn{width:43px!important;height:43px!important}.mode-btn{max-width:100%!important}.chat-container{border-radius:20px!important}#inputRow{padding:7px!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
 </style>
 </head>
 <body>
 
-<div id="authOverlay" style="position:fixed; inset:0; background:var(--bg); z-index:999; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px;">
-  <h2 style="color:var(--primary);">تشغيل الوكيل الآلي</h2>
-  <input type="email" id="email" placeholder="البريد الإلكتروني" style="padding:10px; width:260px; border-radius:8px; border:1px solid #334155; background:#131b2e; color:white;">
-  <input type="password" id="password" placeholder="كلمة المرور" style="padding:10px; width:260px; border-radius:8px; border:1px solid #334155; background:#131b2e; color:white;">
-  <button class="btn btn-inbound" style="width:260px; justify-content:center;" onclick="login()">دخول</button>
+<div id="authOverlay">
+  <div class="auth-lang-switch">
+    <button class="lang-btn active" onclick="changeAuthLang('ar')">AR</button>
+    <button class="lang-btn" onclick="changeAuthLang('fr')">FR</button>
+    <button class="lang-btn" onclick="changeAuthLang('en')">EN</button>
+  </div>
+  <div class="auth-box">
+    <h1>🌐 Chat-Core</h1>
+    <h2 id="authTitle">تسجيل الدخول</h2>
+    <div id="authError"></div>
+    <input type="email" id="authEmail" class="auth-input" placeholder="البريد الإلكتروني">
+    <input type="password" id="authPassword" class="auth-input" placeholder="كلمة المرور">
+    <button id="authSubmitBtn" class="auth-btn" onclick="handleEmailAuth()">دخول</button>
+    <button id="authToggleBtn" class="auth-btn outline" onclick="toggleAuthMode()">إنشاء حساب جديد</button>
+    <div class="divider" id="authDivider">أو</div>
+    <button class="social-btn" onclick="loginWithGoogle()" id="btnAuthGoogle">🌐 Google</button>
+    <button class="social-btn" onclick="loginWithGithub()" id="btnAuthGithub">🐙 GitHub</button>
+    <button class="social-btn" onclick="loginWithTwitter()" id="btnAuthTwitter">🐦 X</button>
+  </div>
 </div>
 
-<div class="header">
-  <div style="font-weight:bold; font-size:16px;">🤖 AI Call Center Agent</div>
-  <a href="admin.html" style="color:#93c5fd; font-size:13px; text-decoration:none;">⚙️ لوحة المدير</a>
+<div class="overlay" id="landingOverlay" style="display:none;">
+  <h1>🌐 Chat-Core</h1>
+  <p style="color:rgba(255,255,255,0.6); font-size:14px; margin-bottom:15px;">اختر وضع التشغيل</p>
+  <button class="mode-btn" id="btnLocal"><span>🌐 Face-to-Face</span></button>
+  <button class="mode-btn" id="btnFriends"><span>👥 <span id="btnFriendsLabel">الأصدقاء</span></span><span id="friendsBadge" style="display:none; position:absolute; top:-6px; right:-6px; min-width:24px; height:24px; border-radius:12px; background:#ef4444; font-size:12px; line-height:24px; text-align:center; padding:0 6px; box-shadow:0 0 10px rgba(239,68,68,0.5);">0</span></button>
+  <button class="mode-btn" id="btnLogout"><span>🚪 تسجيل الخروج</span></button>
 </div>
 
-<div class="main">
-  <div class="agent-card">
-    <div class="setup-bar">
-      <input type="text" id="vapiPublicKey" placeholder="ضع Vapi Public Key هنا (يحفظ تلقائياً)">
-      <input type="text" id="vapiAssistantId" placeholder="ضع Assistant ID هنا (يحفظ تلقائياً)">
-      <button class="btn" style="background:#334155; padding:8px 12px;" onclick="saveVapiKeys()">💾 حفظ</button>
+<div class="overlay" id="friendsOverlay" style="display:none;">
+  <h2>👥 <span id="frTitle">الأصدقاء</span></h2>
+  <div class="join-form">
+    <div style="text-align:center; font-size:13px; color:rgba(255,255,255,0.7);" id="frMyCodeLabel">كود الصداقة الخاص بك</div>
+    <div style="display:flex; gap:10px; align-items:center; justify-content:center; margin-bottom: 5px;">
+      <strong id="frMyCode">--------</strong>
+      <button id="frCopyCode">📋</button>
     </div>
+    <div style="display:flex; gap:8px; margin-bottom: 10px;">
+      <input type="text" id="frAddInput" placeholder="كود صديق" maxlength="8" style="flex:1; text-transform:uppercase; text-align:center; letter-spacing:2px;">
+      <button id="frAddBtn">➕</button>
+    </div>
+    <div id="frMsg" style="min-height:16px; font-size:13px; text-align:center;"></div>
+    <div id="frRequestsBox" style="display:none;">
+      <div style="font-size:13px; color:rgba(255,255,255,0.7); margin-bottom:8px;" id="frReqTitle">طلبات الصداقة</div>
+      <div id="frRequests" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </div>
+    <div style="font-size:13px; color:rgba(255,255,255,0.7); margin-bottom:8px; margin-top:5px;" id="frListTitle">قائمة الأصدقاء</div>
+    <div id="frList" style="display:flex; flex-direction:column; gap:8px; max-height:200px; overflow-y:auto;"></div>
+    <button id="frBackBtn" style="background:transparent; color:rgba(255,255,255,0.6); text-decoration:underline; font-weight:normal; border:none; margin-top:10px; font-size:14px;">← رجوع</button>
+  </div>
+</div>
 
-    <div class="avatar" id="agentAvatar">🤖</div>
-    <div style="font-weight:bold; font-size:18px;" id="agentTitle">الوكيل الذكي جاهز</div>
-    <div class="status-pill" id="statusText">في انتظار بدء الحملة أو استقبال مكالمة</div>
-    <div class="customer-banner" id="currentLeadInfo"></div>
+<div class="overlay" id="chatOverlay" style="display:none; justify-content:flex-start; gap:10px; padding:15px;">
+  <div style="width:100%; max-width:420px; display:flex; align-items:center; gap:6px; flex-shrink:0;">
+    <button id="chBack">←</button>
+    <strong id="chName" style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; color:#fff;"></strong>
+    <select id="myLangSel" class="lang-select" style="width:85px; height:32px; font-size:11px; border-radius:8px;" title="My Language"></select>
+    <select id="chLang" class="lang-select" style="width:85px; height:32px; font-size:11px; border-radius:8px;" title="Translate to"></select>
+  </div>
+  <div id="chMsgs" style="flex:1; width:100%; max-width:420px; overflow-y:auto; padding:15px; display:flex; flex-direction:column; gap:8px;"></div>
+  <div id="chStatus" style="min-height:16px; font-size:12px; color:#fbbf24; width:100%; max-width:420px; text-align:center; font-weight:bold;"></div>
+  <div style="display:flex; gap:10px; width:100%; max-width:420px; flex-shrink:0; padding-bottom:env(safe-area-inset-bottom);">
+    <input type="text" id="chInput" maxlength="2000" style="flex:1;">
+    <button id="chTranslateToggle" class="call-btn translate" type="button" title="تشغيل/إيقاف الترجمة" aria-pressed="false">🌐</button>
+    <button id="chAttach" type="button" title="إرسال صورة أو فيديو أو ملف" style="width:44px;height:44px;border:0;border-radius:12px;background:#475569;color:#fff;font-size:20px;">📎</button>
+    <input id="chFileInput" type="file" accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.odt,.ods" multiple hidden>
+    <button id="chMic" title="ابدأ التسجيل ثم اضغط ثانية للإرسال">🎤</button>
+    <button id="chSend">➤</button>
+  </div>
+</div>
 
-    <div class="action-bar">
-      <button class="btn btn-campaign" id="btnCampaign" onclick="startOutboundCampaign()">🚀 بدء حملة الاتصال الآلي بالحرفاء</button>
-      <button class="btn btn-inbound" id="btnInbound" onclick="startVoiceCall(null)">📞 مكالمة صوتية حية (حريف وارد)</button>
-      <button class="btn btn-hangup" id="btnHangup" onclick="stopVoiceCall(true)">🛑 إنهاء المكالمة وحفظ الملخص</button>
+<div id="callOverlay">
+  <video id="callRemoteVideo" autoplay playsinline></video>
+  <video id="callLocalVideo" autoplay playsinline muted></video>
+  <div id="callStatus">⏳ جاري الاتصال...</div>
+  <select id="callLangSelect" class="lang-select"></select>
+  <div id="callTranslateBox">
+    <div id="callTransOriginal"></div>
+    <div id="callTransTranslated"></div>
+  </div>
+  <div class="call-controls">
+    <button class="call-btn toggle" id="callMicBtn">🎤</button>
+    <button class="call-btn toggle" id="callCamBtn">📷</button>
+    <button class="call-btn translate" id="callTransBtn">🌐</button>
+    <button class="call-btn end" id="callEndBtn">✕</button>
+  </div>
+</div>
+
+<div id="inviteToast">
+  <div id="inviteText"></div>
+  <div style="display:flex; gap:10px;">
+    <button id="inviteJoin" style="flex:1; padding:10px; border:none; border-radius:10px; background:linear-gradient(135deg,#11998e,#38ef7d); color:#fff; font-weight:bold; cursor:pointer; box-shadow:0 4px 10px rgba(56,239,125,0.3);">انضمام</button>
+    <button id="inviteDecline" style="flex:1; padding:10px; border:none; border-radius:10px; background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#fff; font-weight:bold; cursor:pointer;">تجاهل</button>
+  </div>
+</div>
+
+<div class="top-header" id="topHeader" style="display:none;">
+  <div class="top-bar" id="topBar">
+    <div class="user-section" id="friendSection">
+      <span style="font-size:9px; color:rgba(255,255,255,0.6);">Friend</span>
+      <select id="langB" class="lang-select">
+        <option value="fr">French</option><option value="ar">Arabic</option><option value="en">English</option>
+        <option value="de">German</option><option value="tr">Turkish</option><option value="it">Italian</option>
+        <option value="zh">Chinese</option><option value="ru">Russian</option><option value="es">Spanish</option>
+        <option value="pt">Portuguese</option><option value="nl">Dutch</option><option value="no">Norwegian</option>
+      </select>
+      <button id="micB" class="mic-btn green" title="Talk">🎤</button>
+    </div>
+    <div class="user-section" id="youSection">
+      <span style="font-size:9px; color:rgba(255,255,255,0.6);">You</span>
+      <select id="langA" class="lang-select">
+        <option value="ar">Arabic</option><option value="fr">French</option><option value="en">English</option>
+        <option value="de">German</option><option value="tr">Turkish</option><option value="it">Italian</option>
+        <option value="zh">Chinese</option><option value="ru">Russian</option><option value="es">Spanish</option>
+        <option value="pt">Portuguese</option><option value="nl">Dutch</option><option value="no">Norwegian</option>
+      </select>
+      <button id="micA" class="mic-btn blue" title="Talk">🎤</button>
     </div>
   </div>
-
-  <div class="chat-box" id="chatBox"></div>
 </div>
 
+<div class="extra-controls" id="extraControls" style="display:none;">
+  <button id="transToggleBtnLocal" class="toggle-btn active">🌐 Translator ON</button>
+  <select id="voiceSelect">
+    <option value="man">👨 Men</option><option value="woman">👩 Woman</option><option value="girl">👧 Girl</option><option value="child">🧒 Child</option>
+  </select>
+  <button id="uploadBtn">📁 Avatar</button>
+  <button id="backBtn" class="btn-back">Back</button>
+</div>
+
+<div id="avatar-wrap" style="display:none;">
+  <div id="avatar-container">
+    <img id="avatar-logo" src="https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_718b1365.jpg" alt="Logo" onerror="this.src='https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_bb189f9b%20%281%29.jpg'">
+    <video id="avatar-video" autoplay loop muted playsinline></video>
+  </div>
+  <button id="removeAvatarBtn" title="إغلاق الأفاتار">✕</button>
+  <button id="closeFullscreen" title="Close"><div class="inner-white-dot"></div></button>
+</div>
+
+<div class="chat-container" id="chatContainer" style="display:none;">
+  <div id="chat"></div>
+  <button id="clearBtn" title="Clear Chat"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
+</div>
+
+<div id="imagePreviewContainer">
+  <img id="imagePreview" src="" alt="Preview">
+  <button id="cancelImageBtn">✕</button>
+</div>
+
+<div class="row" id="inputRow" style="display:none;">
+  <button class="btn" id="musicBtn" title="Music">🎵</button>
+  <button class="btn" id="mediaBtn" title="Media">+</button>
+  <div style="flex: 1; position: relative; display: flex; align-items: center; order: 3;">
+    <input type="text" id="textInput" placeholder="Type..." style="width: 100%; order: 0;" />
+    <button id="stopAudioBtn" title="Stop Audio"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+  </div>
+  <button class="btn" id="sendBtn" title="Send"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
+</div>
+<div id="status" class="status-text" style="display:none;">Ready</div>
+
+<div id="actionMenu">
+  <button class="action-btn" id="menuCamera">📸 Camera</button>
+  <button class="action-btn" id="menuGallery">🖼️ Gallery</button>
+  <button class="action-btn" id="menuVideo">🎬 Video</button>
+</div>
+<input type="file" id="cameraUpload" accept="image/*" capture="environment" style="display: none;">
+<input type="file" id="galleryUpload" accept="image/*" style="display: none;">
+<input type="file" id="videoUpload" accept="video/*,audio/*" style="display: none;">
+<input type="file" id="audioUpload" accept="audio/*" multiple style="display: none;">
+<input type="file" id="videoAvatarUpload" accept="video/*" style="display: none;">
+<audio id="bgAudio"></audio>
+<div id="musicMenu"><h4>🎵 Playlist</h4><div id="musicList"></div></div>
+
 <script>
+'use strict';
+
 const firebaseConfig = {
-  apiKey: "3bdbb29e-cee6-4268-9d60-72c6791d5401",
-  authDomain: "://firebaseapp.com",
+  apiKey: "AIzaSyCCp08HOuP4vpXlvBkzjOgGAwQoeTsOKJ8",
+  authDomain: "chat-core-app.firebaseapp.com",
   projectId: "chat-core-app",
   storageBucket: "chat-core-app.firebasestorage.app",
   messagingSenderId: "216958872856",
-  appId: "754d505c-88cd-42f7-99d6-730a7c14d87f"
+  appId: "1:216958872856:web:f03d559611b327c91b426d",
+  measurementId: "G-DHB0S6TW96"
 };
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
-const db = firebase.firestore();
-const API_URL = "https://onrender.com";
+const firebaseStorage = firebase.storage();
 
-let vapiInstance = null;
-let agentSettings = { agentName: "سارة", content: "" };
-let transcriptHistory = [];
-let isCampaignRunning = false;
-let currentLead = null;
+let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
 
-// استرجاع مفاتيح Vapi المحفوظة
-document.getElementById('vapiPublicKey').value = localStorage.getItem('vapi_pub_key') || '';
-document.getElementById('vapiAssistantId').value = localStorage.getItem('vapi_asst_id') || '';
+const AUTH_TRANS = {
+  'ar': { loginTitle: 'تسجيل الدخول', registerTitle: 'إنشاء حساب جديد', email: 'البريد الإلكتروني', pass: 'كلمة المرور', btnLogin: 'دخول', btnRegister: 'تسجيل', toggleToReg: 'إنشاء حساب جديد', toggleToLogin: 'لديك حساب بالفعل؟ سجل دخولك', or: 'أو', google: 'تسجيل الدخول بواسطة Google', github: 'تسجيل الدخول بواسطة GitHub', twitter: 'تسجيل الدخول بواسطة X' },
+  'fr': { loginTitle: 'Connexion', registerTitle: 'Créer un compte', email: 'Adresse e-mail', pass: 'Mot de passe', btnLogin: 'Se connecter', btnRegister: "S'inscrire", toggleToReg: 'Créer un compte', toggleToLogin: 'Déjà un compte ? Connectez-vous', or: 'Ou', google: 'Continuer avec Google', github: 'Continuer avec GitHub', twitter: 'Continuer avec X' },
+  'en': { loginTitle: 'Login', registerTitle: 'Create Account', email: 'Email Address', pass: 'Password', btnLogin: 'Login', btnRegister: 'Register', toggleToReg: 'Create Account', toggleToLogin: 'Already have an account? Login', or: 'Or', google: 'Continue with Google', github: 'Continue with GitHub', twitter: 'Continue with X' }
+};
 
-function saveVapiKeys() {
-  localStorage.setItem('vapi_pub_key', document.getElementById('vapiPublicKey').value.trim());
-  localStorage.setItem('vapi_asst_id', document.getElementById('vapiAssistantId').value.trim());
-  alert("✅ تم حفظ مفاتيح Vapi");
+function changeAuthLang(lang) {
+  currentAuthLang = lang;
+  localStorage.setItem('authLang', lang);
+  const htmlRoot = document.getElementById('htmlRoot');
+  htmlRoot.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+  htmlRoot.setAttribute('lang', lang);
+  document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+  Array.from(document.querySelectorAll('.lang-btn')).find(b => b.textContent.toLowerCase() === lang.toLowerCase()).classList.add('active');
+  const t = AUTH_TRANS[lang];
+  document.getElementById('authTitle').textContent = isLoginMode ? t.loginTitle : t.registerTitle;
+  document.getElementById('authEmail').placeholder = t.email;
+  document.getElementById('authPassword').placeholder = t.pass;
+  document.getElementById('authSubmitBtn').textContent = isLoginMode ? t.btnLogin : t.btnRegister;
+  document.getElementById('authToggleBtn').textContent = isLoginMode ? t.toggleToReg : t.toggleToLogin;
+  document.getElementById('authDivider').textContent = t.or;
+  document.getElementById('btnAuthGoogle').textContent = '🌐 ' + t.google;
+  document.getElementById('btnAuthGithub').textContent = '🐙 ' + t.github;
+  document.getElementById('btnAuthTwitter').textContent = '🐦 ' + t.twitter;
 }
-
-function login() {
-  auth.signInWithEmailAndPassword(document.getElementById('email').value, document.getElementById('password').value)
-    .catch(e => alert(e.message));
+function toggleAuthMode() { isLoginMode = !isLoginMode; changeAuthLang(currentAuthLang); document.getElementById('authError').textContent = ''; }
+function showAuthError(msg) { document.getElementById('authError').textContent = msg; }
+function handleEmailAuth() {
+  const email = document.getElementById('authEmail').value;
+  const password = document.getElementById('authPassword').value;
+  if(!email || !password) return showAuthError("Please fill all fields");
+  showAuthError(""); document.getElementById('authSubmitBtn').textContent = "...";
+  if(isLoginMode) auth.signInWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
+  else auth.createUserWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
 }
-
-auth.onAuthStateChanged(async user => {
+function loginWithGoogle() { const p = new firebase.auth.GoogleAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
+function loginWithGithub() { const p = new firebase.auth.GithubAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
+function loginWithTwitter() { const p = new firebase.auth.TwitterAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
+function logoutUser() { auth.signOut().then(() => { window.location.reload(); }); }
+auth.getRedirectResult().then((r) => { if (r.credential) console.log("redirect ok"); }).catch((e) => showAuthError(e.message));
+auth.onAuthStateChanged(user => {
+  const authOverlay = document.getElementById('authOverlay');
+  const landingOverlay = document.getElementById('landingOverlay');
   if (user) {
-    document.getElementById('authOverlay').style.display = 'none';
-    await loadAgentMemory();
-    // إيقاظ سيرفر Render تلقائياً في الخلفية
-    fetch(`${API_URL}/health`).catch(() => {});
+    currentUser = user;
+    authOverlay.style.display = 'none';
+    landingOverlay.style.display = 'flex';
+    if (typeof initFriends === 'function') initFriends();
+  } else {
+    currentUser = null;
+    authOverlay.style.display = 'flex';
+    landingOverlay.style.display = 'none';
+    if (typeof teardownFriends === 'function') teardownFriends();
   }
 });
+const savedLang = localStorage.getItem('authLang') || 'ar';
+changeAuthLang(savedLang);
 
-async function loadAgentMemory() {
-  const doc = await db.collection('settings').doc('company_memory').get();
-  if (doc.exists) {
-    const d = doc.data();
-    agentSettings.agentName = d.agentName || "سارة";
-    agentSettings.content = d.content || "";
-    document.getElementById('agentTitle').innerText = `الوكيل: ${agentSettings.agentName}`;
+const BASE_SERVER_URL = "https://chat-core-tts.onrender.com";
+const SERVER_URL = BASE_SERVER_URL + "/chat";
+const TTS_URL = BASE_SERVER_URL + "/tts";
+const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
+const REQUEST_TIMEOUT_MS = 60000;
+const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+
+const _scriptPromises = {};
+function loadScript(src) {
+  if (!_scriptPromises[src]) {
+    _scriptPromises[src] = new Promise((resolve, reject) => {
+      const s = document.createElement('script'); s.src = src; s.async = true;
+      s.onload = resolve; s.onerror = () => { delete _scriptPromises[src]; reject(new Error('Failed to load ' + src)); };
+      document.head.appendChild(s);
+    });
   }
+  return _scriptPromises[src];
+}
+const loadFirestore = () => (firebase.firestore ? Promise.resolve() : loadScript('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js'));
+function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) {} }
+wakeServer();
+
+const $ = id => document.getElementById(id);
+const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn'), stopAudioBtn = $('stopAudioBtn');
+const micA = $('micA'), micB = $('micB');
+const langA = $('langA'), langB = $('langB');
+const clearBtn = $('clearBtn'), statusEl = $('status');
+const avatarWrap = $('avatar-wrap'), avatarLogo = $('avatar-logo'), avatarVideo = $('avatar-video');
+const backBtn = $('backBtn');
+const topHeader = $('topHeader');
+const imagePreviewContainer = $('imagePreviewContainer'), imagePreview = $('imagePreview'), cancelImageBtn = $('cancelImageBtn');
+const mediaBtn = $('mediaBtn'), actionMenu = $('actionMenu'), menuCamera = $('menuCamera'), menuGallery = $('menuGallery'), menuVideo = $('menuVideo');
+const cameraUpload = $('cameraUpload'), galleryUpload = $('galleryUpload'), videoUpload = $('videoUpload'), audioUpload = $('audioUpload');
+const musicBtn = $('musicBtn'), musicMenu = $('musicMenu'), musicList = $('musicList'), bgAudio = $('bgAudio');
+const uploadBtn = $('uploadBtn'), videoAvatarUpload = $('videoAvatarUpload'), removeAvatarBtn = $('removeAvatarBtn'), closeFullscreen = $('closeFullscreen');
+const transToggleBtnLocal = $('transToggleBtnLocal');
+const voiceSelect = $('voiceSelect');
+
+const callOverlay = $('callOverlay'), callRemoteVideo = $('callRemoteVideo'), callLocalVideo = $('callLocalVideo');
+const callMicBtn = $('callMicBtn'), callCamBtn = $('callCamBtn'), callEndBtn = $('callEndBtn'), callStatus = $('callStatus'), callTransBtn = $('callTransBtn');
+const callTranslateBox = $('callTranslateBox'), callTransOriginal = $('callTransOriginal'), callTransTranslated = $('callTransTranslated');
+const callLangSelect = $('callLangSelect');
+const myLangSel = $('myLangSel');
+
+$('btnLogout').addEventListener('click', logoutUser);
+
+let appMode = 'none';
+let chatHistory = [], isSending = false, isCompressing = false;
+let isTranslatorMode = false;
+let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
+let myLang = 'ar'; // Speaking language
+let myListenLang = 'ar'; // Listening language
+let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
+
+let localRecorder = null;
+let localStreamMic = null;
+let localChunks = [];
+let localStartTime = 0;
+let currentSpeaker = null;
+let isLocalProcessing = false;
+
+// Chat Mic variables
+let chatMicRecorder = null;
+let chatMicStream = null;
+let chatMicChunks = [];
+let chatMicStartTime = 0;
+
+let _chLangPopulated = false;
+
+myLang = langA.value || 'ar';
+myListenLang = myLang;
+langA.addEventListener('change', () => {
+  myLang = langA.value;
+  if (db && currentUser) {
+    db.collection('users').doc(currentUser.uid).set({ lang: myLang }, { merge: true }).catch(()=>{});
+  }
+});
+if (myLangSel) {
+  myLangSel.addEventListener('change', () => {
+    myLang = myLangSel.value;
+    if (langA) langA.value = myLang;
+    if (db && currentUser) {
+      db.collection('users').doc(currentUser.uid).set({ lang: myLang }, { merge: true }).catch(()=>{});
+    }
+  });
 }
 
-async function startOutboundCampaign() {
-  isCampaignRunning = true;
-  await callNextPendingLead();
+// Call Variables
+let ws = null, wsReconnectTimer = null, pingInterval = null, currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
+let pc = null, localStream = null;
+let iceCandidatesQueue = [];
+let isCameraOn = true;
+let isWebRtcMicOn = true;
+let isCallTranslating = false;
+let audioRecorder = null;
+let translationStartTime = 0;
+let translationAudioCtx = null;
+let remoteAudioStream = null;
+let callTranslationBusy = false;
+let callTranslationQueue = Promise.resolve();
+let currentCallFriend = null;
+let callIsCaller = false;
+
+const UI_ELEMENTS = ['topHeader', 'extraControls', 'chatContainer', 'inputRow', 'status', 'avatar-wrap'];
+function showAppUI() {
+  UI_ELEMENTS.forEach(id => {
+    const el = document.getElementById(id);
+    if(el) el.style.display = (id === 'status') ? 'block' : 'flex';
+  });
 }
 
-async function callNextPendingLead() {
-  if (!isCampaignRunning) return;
-  document.getElementById('statusText').innerText = '🔍 جاري جلب الحريف التالي من قاعدة البيانات...';
-  
-  const snap = await db.collection('leads').where('status', '==', 'pending').limit(1).get();
-  if (snap.empty) {
-    isCampaignRunning = false;
-    document.getElementById('statusText').innerText = '✅ اكتملت الحملة! تم الاتصال بجميع الحرفاء.';
-    document.getElementById('currentLeadInfo').innerText = '';
+function updateTranslatorUI() {
+  const textLocal = isTranslatorMode ? '🌐 Translator ON' : '🌐 Translator OFF';
+  if (transToggleBtnLocal) { transToggleBtnLocal.textContent = textLocal; transToggleBtnLocal.classList.toggle('active', isTranslatorMode); }
+}
+function setTranslatorMode(isOn) {
+  isTranslatorMode = isOn;
+  updateTranslatorUI();
+  resetStatus();
+}
+if (transToggleBtnLocal) transToggleBtnLocal.addEventListener('click', () => setTranslatorMode(!isTranslatorMode));
+
+function setStatus(s) { statusEl.textContent = s; }
+function resetStatus() { setStatus(isTranslatorMode ? 'Translator Mode ON 🌐' : 'Chat Mode ON 💬'); }
+function setBusy(busy) { isSending = busy; sendBtn.disabled = busy || isCompressing; }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function addMsg(text, className, lang, imageBase64 = null) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + className;
+  div.setAttribute('dir', 'auto');
+  const displayLang = lang ? String(lang).toUpperCase() : 'AUTO';
+  if (displayLang !== 'AUTO' || className === 'user-b' || className === 'user-a') {
+    const tag = document.createElement('span'); tag.className = 'lang-tag'; tag.textContent = displayLang;
+    div.appendChild(tag);
+  }
+  if (imageBase64) {
+    const img = document.createElement('img');
+    img.src = imageBase64; img.style.maxWidth = '150px'; img.style.borderRadius = '8px'; img.style.display = 'block'; img.style.marginTop = '5px'; img.style.border = '2px solid rgba(255,255,255,0.2)'; img.style.cursor = 'pointer';
+    img.onclick = (e) => { e.stopPropagation(); window.open(imageBase64, '_blank'); };
+    div.appendChild(img);
+  }
+  if (text) {
+    div.insertAdjacentHTML('beforeend', escapeHtml(text).replace(/\n/g, '<br>'));
+    div.addEventListener('click', () => {
+      if (isSending || appMode !== 'local') return;
+      div.style.opacity = '0.5'; setTimeout(() => div.style.opacity = '1', 200);
+      if (isTranslatorMode) speak(text, lang || langA.value);
+    });
+  }
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+function unlockAudio() {
+  if ('speechSynthesis' in window) { try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {} }
+  try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch (e) {}
+}
+document.body.addEventListener('click', unlockAudio, { once: true });
+function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+function langNameFor(code) { return { 'ar': 'Arabic', 'en': 'English', 'fr': 'French', 'de': 'German', 'tr': 'Turkish', 'it': 'Italian', 'zh': 'Chinese', 'ru': 'Russian', 'es': 'Spanish', 'pt': 'Portuguese', 'nl': 'Dutch', 'no': 'Norwegian' }[code] || 'English'; }
+function localeFor(code) { return { 'ar': 'ar', 'en': 'en-US', 'fr': 'fr-FR', 'de': 'de-DE', 'tr': 'tr-TR', 'it': 'it-IT', 'zh': 'zh-CN', 'ru': 'ru-RU', 'es': 'es-ES', 'pt': 'pt-PT', 'nl': 'nl-NL', 'no': 'no-NO' }[code] || 'en-US'; }
+function cleanTextForTTS(text) { if (!text) return ""; return text.replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1F018}-\u{1F270}\u{238C}-\u{2454}\u{20D0}-\u{20FF}\u{FE0F}]/gu, '').replace(/[*_#`~|\\\/<>()\[\]{}«»"']/g, ' ').replace(/\s+/g, ' ').trim(); }
+function compressImage(base64Str, maxWidth = 800, quality = 0.7) {
+  return new Promise((resolve) => {
+    const img = new Image(); img.src = base64Str;
+    img.onload = () => {
+      const canvas = document.createElement('canvas'); let width = img.width, height = img.height;
+      if (width > maxWidth) { height = Math.round((height * maxWidth) / width); width = maxWidth; }
+      canvas.width = width; canvas.height = height;
+      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve(base64Str);
+  });
+}
+
+function setModeUI(mode) {
+  appMode = mode;
+  UI_ELEMENTS.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+  mediaBtn.style.display = 'none'; musicBtn.style.display = 'none';
+  uploadBtn.style.display = 'none'; voiceSelect.style.display = 'none';
+  $('friendSection').style.display = 'none'; micA.style.display = 'none'; micB.style.display = 'none';
+  if (mode === 'local') {
+    showAppUI();
+    mediaBtn.style.display = 'flex'; musicBtn.style.display = 'flex';
+    uploadBtn.style.display = 'inline-block'; voiceSelect.style.display = 'inline-block';
+    if (transToggleBtnLocal) transToggleBtnLocal.style.display = 'inline-block';
+    $('friendSection').style.display = 'flex'; micA.style.display = 'flex'; micB.style.display = 'flex';
+  }
+  updateTranslatorUI();
+}
+$('btnLocal').addEventListener('click', () => { $('landingOverlay').style.display = 'none'; setModeUI('local'); resetStatus(); });
+
+backBtn.addEventListener('click', async () => {
+  if (localRecorder && localRecorder.state === 'recording') localRecorder.stop();
+  stopAudio();
+  chatEl.innerHTML = ''; chatHistory = []; appMode = 'none'; setModeUI('none');
+  UI_ELEMENTS.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+  $('landingOverlay').style.display = 'flex';
+});
+
+avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
+closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
+clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; chatHistory = []; stopAudio(); addMsg('Chat cleared.', 'bot'); });
+stopAudioBtn.addEventListener('click', () => { stopAudio(); if (localRecorder && localRecorder.state === 'recording') localRecorder.stop(); });
+
+// ==========================================
+// FACE-TO-FACE
+// ==========================================
+async function toggleLocalMic(speaker) {
+  if (isLocalProcessing) return;
+  unlockAudio();
+  if (localRecorder && localRecorder.state === 'recording') {
+    localRecorder.stop();
+    micA.classList.remove('recording');
+    micB.classList.remove('recording');
+    setStatus('⏳ Processing...');
     return;
   }
+  if (localRecorder) { try { localRecorder.stop(); } catch(e){} }
+  currentSpeaker = speaker;
+  const lang = speaker === 'A' ? langA.value : langB.value;
+  const targetLang = speaker === 'A' ? langB.value : langA.value;
+  const btn = speaker === 'A' ? micA : micB;
+  try {
+    localStreamMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(localStreamMic);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const rmsBuffer = new Float32Array(analyser.fftSize);
+    let rmsMax = 0;
+    const rmsInterval = setInterval(() => {
+      analyser.getFloatTimeDomainData(rmsBuffer);
+      let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
+      const rms = Math.sqrt(sum / rmsBuffer.length);
+      if (rms > rmsMax) rmsMax = rms;
+    }, 100);
+    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    localRecorder = new MediaRecorder(localStreamMic, { mimeType });
+    localChunks = [];
+    localRecorder.ondataavailable = e => { if (e.data.size > 0) localChunks.push(e.data); };
+    localRecorder.onstop = async () => {
+      clearInterval(rmsInterval);
+      localStreamMic.getTracks().forEach(t => t.stop());
+      try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
+      const durationMs = Date.now() - localStartTime;
+      if (durationMs < 800 || rmsMax < 0.005) {
+        isLocalProcessing = false; unlockMics();
+        if (durationMs >= 800) addMsg('⚠️ لم يُسمع صوت واضح.', 'bot');
+        return;
+      }
+      const blob = new Blob(localChunks, { type: localRecorder.mimeType });
+      setStatus('⏳ جاري استخراج النص والترجمة...');
+      const formData = new FormData();
+      formData.append('file', blob, 'audio.webm');
+      formData.append('target_lang', targetLang);
+      formData.append('language', lang);
+      formData.append('duration_ms', String(durationMs));
+      try {
+        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.original && data.original.length > 1) {
+            addMsg(`${speaker === 'A' ? 'You' : 'Friend'}: ${data.original}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
+            if (isTranslatorMode) {
+              if (data.translated) {
+                addMsg(`↳ ${data.translated}`, 'bot', targetLang);
+                speak(data.translated, targetLang);
+              }
+            } else {
+              ask(data.original, lang, targetLang, speaker);
+            }
+          } else {
+            addMsg(`⚠️ لم يتم التعرف على كلام.`, 'bot');
+          }
+        }
+      } catch(e) { console.warn('Audio upload failed', e); }
+      isLocalProcessing = false;
+      unlockMics();
+    };
+    localRecorder.start();
+    localStartTime = Date.now();
+    btn.classList.add('recording');
+    micA.disabled = speaker !== 'A';
+    micB.disabled = speaker !== 'B';
+    setStatus(`🎤 Listening (${speaker === 'A' ? 'You' : 'Friend'})...`);
+  } catch (e) {
+    addMsg("⚠️ تعذر الوصول للمايك.", "bot");
+    isLocalProcessing = false;
+    unlockMics();
+  }
+}
+function unlockMics() {
+  micA.disabled = false; micB.disabled = false;
+  micA.classList.remove('recording'); micB.classList.remove('recording');
+  resetStatus();
+}
+micA.addEventListener('click', () => toggleLocalMic('A'));
+micB.addEventListener('click', () => toggleLocalMic('B'));
 
-  const doc = snap.docs[0];
-  currentLead = { id: doc.id, ...doc.data() };
-  document.getElementById('currentLeadInfo').innerText = `📲 متصل بالحريف: ${currentLead.name} (${currentLead.phone})`;
-  await startVoiceCall(currentLead);
+sendBtn.addEventListener('click', () => {
+  const t = inputEl.value.trim();
+  if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
+});
+inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
+
+function buildSystemPrompt(targetLang, sourceLang) {
+  if (isTranslatorMode) {
+    return `You are a highly accurate translation engine. Translate the following text from ${langNameFor(sourceLang)} to ${langNameFor(targetLang)}. You must output ONLY the translated text in ${langNameFor(targetLang)}. Do NOT repeat the original text. Do NOT explain.`;
+  }
+  return `You are Chat-Core, a helpful assistant. You must reply ONLY in ${langNameFor(targetLang)}. Never use any other language.`;
 }
 
-async function startVoiceCall(lead) {
-  const pubKey = document.getElementById('vapiPublicKey').value.trim();
-  const asstId = document.getElementById('vapiAssistantId').value.trim();
-  if (!pubKey || !asstId) return alert("يرجى إدخال Vapi Public Key و Assistant ID أولاً");
+async function ask(text, sourceLang, targetLang, speaker) {
+  if (isSending) return;
+  setBusy(true); setStatus('Processing...');
+  const messages = [{ role: 'system', content: buildSystemPrompt(targetLang, sourceLang) }];
+  let finalText = text || '';
+  if (attachedFileText) finalText += "\n\nFile Content:\n" + attachedFileText;
+  let userContent = finalText;
+  if (attachedImageBase64) {
+    userContent = [
+      { type: "text", text: finalText || "Analyze this image." },
+      { type: "image_url", image_url: { url: attachedImageBase64 } }
+    ];
+  }
+  messages.push({ role: 'user', content: userContent });
+  try {
+    const res = await fetchWithTimeout(SERVER_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, is_vision: attachedImageBase64 != null, is_translation: isTranslatorMode, session_id: SESSION_ID }) }, REQUEST_TIMEOUT_MS);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail);
+    let replyText = data.reply.trim();
+    if (isTranslatorMode && replyText === text) {
+       replyText = "⚠️ Translation failed. Please try again.";
+    }
+    addMsg(replyText, isTranslatorMode ? (speaker === 'A' ? 'user-b' : 'user-a') : 'user-b', targetLang || 'AUTO');
+    resetStatus(); speak(replyText, targetLang || langA.value);
+    attachedImageBase64 = null; attachedFileText = null; imagePreviewContainer.style.display = 'none';
+  } catch (e) { addMsg('Error: ' + e.message, 'bot'); } finally { setBusy(false); }
+}
 
-  await loadAgentMemory();
-  transcriptHistory = [];
-  document.getElementById('chatBox').innerHTML = '';
-  document.getElementById('btnCampaign').style.display = 'none';
-  document.getElementById('btnInbound').style.display = 'none';
-  document.getElementById('btnHangup').style.display = 'flex';
-  document.getElementById('statusText').innerText = '⏳ جاري الاتصال الصوتي بالوكيل...';
+// ==========================================
+// Uploads & Media
+// ==========================================
+uploadBtn.addEventListener('click', () => { videoAvatarUpload.value = ''; videoAvatarUpload.click(); });
+videoAvatarUpload.addEventListener('change', (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  if (currentAvatarObjectUrl) URL.revokeObjectURL(currentAvatarObjectUrl);
+  currentAvatarObjectUrl = URL.createObjectURL(file);
+  avatarLogo.style.display = 'none'; avatarVideo.style.display = 'block'; avatarVideo.src = currentAvatarObjectUrl;
+  if (isBotTalking) avatarVideo.play().catch(()=>{});
+  removeAvatarBtn.style.display = 'flex';
+});
+removeAvatarBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  avatarVideo.pause();
+  avatarVideo.removeAttribute('src');
+  avatarVideo.load();
+  avatarVideo.style.display = 'none';
+  avatarLogo.style.display = 'block';
+  removeAvatarBtn.style.display = 'none';
+  if (currentAvatarObjectUrl) { URL.revokeObjectURL(currentAvatarObjectUrl); currentAvatarObjectUrl = null; }
+});
+mediaBtn.addEventListener('click', (e) => { e.stopPropagation(); musicMenu.style.display = 'none'; if (actionMenu.style.display === 'flex') actionMenu.style.display = 'none'; else { const rect = mediaBtn.getBoundingClientRect(); actionMenu.style.display = 'flex'; actionMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; actionMenu.style.left = Math.max(10, rect.left - 50) + 'px'; } });
+musicBtn.addEventListener('click', (e) => { e.stopPropagation(); actionMenu.style.display = 'none'; if (musicMenu.style.display === 'block') musicMenu.style.display = 'none'; else { const rect = musicBtn.getBoundingClientRect(); musicMenu.style.display = 'block'; musicMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; musicMenu.style.left = Math.max(10, rect.left - 80) + 'px'; } });
+document.addEventListener('click', (e) => { if (!actionMenu.contains(e.target) && e.target !== mediaBtn) actionMenu.style.display = 'none'; if (!musicMenu.contains(e.target) && e.target !== musicBtn) musicMenu.style.display = 'none'; });
+menuCamera.addEventListener('click', () => { actionMenu.style.display = 'none'; cameraUpload.value = ''; cameraUpload.click(); });
+menuGallery.addEventListener('click', () => { actionMenu.style.display = 'none'; galleryUpload.value = ''; galleryUpload.click(); });
+menuVideo.addEventListener('click', () => { actionMenu.style.display = 'none'; videoUpload.value = ''; videoUpload.click(); });
 
-  if (!vapiInstance) {
-    vapiInstance = window.vapiSDK.run({ apiKey: pubKey, assistant: asstId, config: { hideButton: true } });
-    
-    vapiInstance.on('call-start', () => {
-      document.getElementById('agentAvatar').classList.add('active');
-      document.getElementById('statusText').innerText = '🎙️ المكالمة جارية الآن - تحدث مع الوكيل...';
-    });
+videoUpload.addEventListener('change', async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  if (file.size > 25 * 1024 * 1024) return alert('حجم الملف كبير جداً!');
+  const targetLang = langB.value;
+  addMsg(`🎬 جاري تحليل وترجمة: ${file.name}`, 'user-a', 'AUTO');
+  setStatus('⏳ جاري استخراج النص وترجمته...'); setBusy(true);
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('target_lang', targetLang);
+  formData.append('language', langA.value);
+  formData.append('duration_ms', '10000');
+  try {
+    const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+    if (!res.ok) throw new Error('Server error');
+    const data = await res.json();
+    if (data.original) addMsg(data.original, 'user-b', 'AUTO');
+    if (data.translated && data.translated !== data.original) addMsg(data.translated, 'bot', targetLang);
+    setStatus('✅ تمت الترجمة بنجاح!');
+  } catch (err) { addMsg(`⚠️ فشل استخراج الفيديو: ${err.message}`, 'bot'); setStatus('Error'); }
+  finally { setBusy(false); e.target.value = ''; }
+});
 
-    vapiInstance.on('message', (msg) => {
-      if (msg.type === 'transcript' && msg.transcriptType === 'final') {
-        const sender = msg.role === 'assistant' ? 'ai' : 'user';
-        appendBubble(sender, msg.transcript);
-        transcriptHistory.push({ role: msg.role, content: msg.transcript });
-      }
-    });
+async function handleImage(e) {
+  const file = e.target.files[0]; if (!file) return;
+  isCompressing = true; sendBtn.disabled = true; setStatus('Compressing...');
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    const compressed = await compressImage(ev.target.result);
+    attachedFileText = null; attachedImageBase64 = compressed;
+    imagePreview.src = attachedImageBase64; imagePreviewContainer.style.display = 'flex';
+    isCompressing = false; sendBtn.disabled = isSending; setStatus('Image attached.');
+  };
+  reader.readAsDataURL(file);
+}
+galleryUpload.addEventListener('change', handleImage);
+cameraUpload.addEventListener('change', handleImage);
+cancelImageBtn.addEventListener('click', (e) => { e.stopPropagation(); attachedImageBase64 = null; attachedFileText = null; imagePreviewContainer.style.display = 'none'; setStatus('Attachment removed.'); });
+audioUpload.addEventListener('change', (e) => {
+  const files = e.target.files;
+  for (let i = 0; i < files.length; i++) playlist.push({ name: files[i].name, url: URL.createObjectURL(files[i]) });
+  renderPlaylist(); e.target.value = '';
+});
+function renderPlaylist() {
+  musicList.innerHTML = '';
+  const stopBtn = document.createElement('div'); stopBtn.className = 'music-item stop-btn'; stopBtn.textContent = '🛑 Stop'; stopBtn.onclick = stopMusic; musicList.appendChild(stopBtn);
+  const pauseBtn = document.createElement('div'); pauseBtn.className = 'music-item pause-btn'; pauseBtn.textContent = bgAudio.paused ? '▶️ Play' : '⏸️ Pause';
+  pauseBtn.onclick = (e) => { e.stopPropagation(); if (bgAudio.src) { if (bgAudio.paused) bgAudio.play(); else bgAudio.pause(); renderPlaylist(); } }; musicList.appendChild(pauseBtn);
+  const addBtn = document.createElement('div'); addBtn.className = 'music-item add-more'; addBtn.textContent = '➕ Add'; addBtn.onclick = () => { audioUpload.value = ''; audioUpload.click(); }; musicList.appendChild(addBtn);
+  playlist.forEach((song, index) => {
+    const div = document.createElement('div'); div.className = 'music-item';
+    const name = document.createElement('span'); name.className = 'song-name'; name.textContent = song.name;
+    const del = document.createElement('span'); del.className = 'delete-song'; del.textContent = '✕';
+    del.onclick = (e) => { e.stopPropagation(); if (currentSongIndex === index) stopMusic(); playlist.splice(index, 1); if(currentSongIndex > index) currentSongIndex--; renderPlaylist(); };
+    div.appendChild(name); div.appendChild(del);
+    if (index === currentSongIndex && !bgAudio.paused) div.classList.add('active');
+    div.onclick = () => { if (currentSongIndex === index && !bgAudio.paused) { bgAudio.pause(); renderPlaylist(); } else { currentSongIndex = index; bgAudio.src = playlist[index].url; bgAudio.play(); renderPlaylist(); } };
+    musicList.appendChild(div);
+  });
+}
+function stopMusic() { bgAudio.pause(); bgAudio.currentTime = 0; currentSongIndex = -1; renderPlaylist(); }
+bgAudio.addEventListener('ended', () => { if(playlist.length > 0) { currentSongIndex = (currentSongIndex + 1) % playlist.length; bgAudio.src = playlist[currentSongIndex].url; bgAudio.play(); renderPlaylist(); } });
+bgAudio.addEventListener('play', renderPlaylist); bgAudio.addEventListener('pause', renderPlaylist);
 
-    vapiInstance.on('call-end', () => {
-      handleCallFinished(false);
-    });
+// ==========================================
+// Friends (Firestore)
+// ==========================================
+const FR_TEXT = {
+  ar: { friends: 'الأصدقاء', myCode: 'كود الصداقة الخاص بك', codePh: 'كود صديق', requests: 'طلبات الصداقة', list: 'قائمة الأصدقاء', back: '← رجوع', self: 'هذا كودك أنت 🙂', notfound: 'لا يوجد مستخدم بهذا الكود.', already: 'هذا الشخص صديقك بالفعل.', sent: '✅ تم إرسال الطلب.', empty: 'لا يوجد أصدقاء بعد.', accept: 'قبول', decline: 'رفض', call: 'مكالمة', remove: 'حذف', invite: n => `📞 ${n} يتصل بك`, join: 'انضمام', ignore: 'تجاهل', rules: 'تعذر الوصول إلى قاعدة البيانات.', copied: 'تم نسخ الكود ✅', confirmRemove: 'حذف هذا الصديق؟', invited: '✅ تم إرسال الدعوة', wait: 'جارٍ التحميل...' },
+  fr: { friends: 'Amis', myCode: 'Votre code ami', codePh: "Code d'un ami", requests: "Demandes d'ami", list: "Liste d'amis", back: '← Retour', self: "C'est votre propre code 🙂", notfound: 'Aucun utilisateur avec ce code.', already: 'Cette personne est déjà votre ami.', sent: '✅ Demande envoyée.', empty: "Aucun ami pour l'instant.", accept: 'Accepter', decline: 'Refuser', call: 'Appel', remove: 'Retirer', invite: n => `📞 ${n} vous appelle`, join: 'Rejoindre', ignore: 'Ignorer', rules: "Base de données inaccessible.", copied: 'Code copié ✅', confirmRemove: 'Retirer cet ami ?', invited: '✅ Invitation envoyée', wait: 'Chargement...' },
+  en: { friends: 'Friends', myCode: 'Your friend code', codePh: "Friend's code", requests: 'Friend requests', list: 'Friends', back: '← Back', self: "That's your own code 🙂", notfound: 'No user with this code.', already: 'Already your friend.', sent: '✅ Request sent.', empty: 'No friends yet.', accept: 'Accept', decline: 'Decline', call: 'Call', remove: 'Remove', invite: n => `📞 ${n} is calling you`, join: 'Join', ignore: 'Ignore', rules: 'Cannot reach the database.', copied: 'Code copied ✅', confirmRemove: 'Remove this friend?', invited: '✅ Invitation sent', wait: 'Loading...' }
+};
+const frT = k => (FR_TEXT[currentAuthLang] || FR_TEXT.en)[k];
+let db = null, friendsReady = false, friendsInitPromise = null, friendsUnsubs = [], myFriendCode = null;
+let friendsCache = [], requestsCache = [], currentInvite = null, lastFriendsError = null;
+let chatsByFriend = {}, chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
+let chatTranslationEnabled = false;
+let chatVoiceSendBusy = false;
+let chatContinuousStream = null;
+let chatContinuousRecorder = null;
+let chatContinuousChunks = [];
+let chatContinuousSendRequested = false;
+let seenIncomingVoiceIds = new Set();
+let chatSnapshotInitialized = false;
+const CHAT_FILE_MAX_BYTES = 50 * 1024 * 1024;
+const frMsgEl = $('frMsg');
+function setFrMsg(t) { frMsgEl.textContent = t || ''; }
+function myDisplayName() { return (currentUser && (currentUser.displayName || (currentUser.email || 'user').split('@')[0])) || 'User'; }
+function genFriendCode() { const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const bytes = new Uint8Array(8); crypto.getRandomValues(bytes); return Array.from(bytes, b => alphabet[b % alphabet.length]).join(''); }
+function frErrText(e) { const c = e && e.code; if (c === 'permission-denied' || c === 'failed-precondition' || c === 'unavailable') return frT('rules'); return (e && e.message) || String(e); }
+function applyFriendsLang() {
+  $('frTitle').textContent = frT('friends'); $('btnFriendsLabel').textContent = frT('friends');
+  $('frMyCodeLabel').textContent = frT('myCode'); $('frAddInput').placeholder = frT('codePh');
+  $('frReqTitle').textContent = frT('requests'); $('frListTitle').textContent = frT('list'); $('frBackBtn').textContent = frT('back');
+  $('inviteJoin').textContent = frT('join'); $('inviteDecline').textContent = frT('ignore');
+}
+applyFriendsLang();
+const _origChangeAuthLang = changeAuthLang;
+changeAuthLang = function (lang) { _origChangeAuthLang(lang); applyFriendsLang(); renderFriendsUI(); };
+function frBtn(label, bg, onClick) { const b = document.createElement('button'); b.textContent = label; b.style.cssText = `background:${bg}; color:#fff; border:none; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:bold; cursor:pointer;`; b.addEventListener('click', onClick); return b; }
+function frRow(name) { const row = document.createElement('div'); row.style.cssText = 'display:flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:10px; padding:8px 10px;'; const n = document.createElement('span'); n.textContent = name; n.style.cssText = 'flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:#fff;'; row.appendChild(n); return row; }
+function renderFriendsUI() {
+  const badge = $('friendsBadge');
+  const totalUnread = currentUser ? Object.values(chatsByFriend).reduce((n, c) => n + (c['unread_' + currentUser.uid] || 0), 0) : 0;
+  const badgeCount = requestsCache.length + totalUnread;
+  badge.style.display = badgeCount ? 'block' : 'none'; badge.textContent = badgeCount;
+  $('frRequestsBox').style.display = requestsCache.length ? 'block' : 'none';
+  const reqEl = $('frRequests'); reqEl.innerHTML = '';
+  requestsCache.forEach(r => { const row = frRow(r.fromName || '?'); row.appendChild(frBtn(frT('accept'), '#10b981', () => acceptRequest(r))); row.appendChild(frBtn(frT('decline'), '#475569', () => declineRequest(r))); reqEl.appendChild(row); });
+  const listEl = $('frList'); listEl.innerHTML = '';
+  if (!friendsCache.length) { const e = document.createElement('div'); e.textContent = frT('empty'); e.style.cssText = 'font-size:12px; color:rgba(255,255,255,0.5); text-align:center; padding:8px;'; listEl.appendChild(e); }
+  friendsCache.forEach(f => {
+    const row = frRow(f.name || '?');
+    const ch = chatsByFriend[f.uid]; const un = (ch && currentUser) ? (ch['unread_' + currentUser.uid] || 0) : 0;
+    row.appendChild(frBtn('💬' + (un ? ' ' + un : ''), un ? '#ef4444' : '#0ea5e9', () => openChat(f)));
+    row.appendChild(frBtn('📞', '#1d4ed8', () => callFriend(f)));
+    row.appendChild(frBtn('✕', '#991b1b', () => removeFriend(f)));
+    listEl.appendChild(row);
+  });
+  if (myFriendCode) $('frMyCode').textContent = myFriendCode;
+}
+async function ensureMyCode() {
+  const uref = db.collection('users').doc(currentUser.uid);
+  const snap = await uref.get();
+  if (snap.exists && snap.data().code) {
+    myFriendCode = snap.data().code;
+    if (snap.data().lang) {
+      myLang = snap.data().lang;
+      if (langA) langA.value = myLang;
+      if (myLangSel) myLangSel.value = myLang;
+    }
+    return;
+  }
+  for (let i = 0; i < 5; i++) {
+    const code = genFriendCode(); const cref = db.collection('codes').doc(code);
+    try { await db.runTransaction(async tx => { const c = await tx.get(cref); if (c.exists) throw new Error('taken'); tx.set(cref, { uid: currentUser.uid, name: myDisplayName() }); tx.set(uref, { code, name: myDisplayName(), lang: myLang }, { merge: true }); }); myFriendCode = code; return; } catch (e) { if (e.message !== 'taken') throw e; }
+  }
+  throw new Error('Could not allocate a friend code');
+}
+function initFriends() {
+  if (friendsReady) return Promise.resolve();
+  if (friendsInitPromise) return friendsInitPromise;
+  friendsInitPromise = (async () => {
+    try {
+      await loadFirestore();
+      db = firebase.firestore();
+      await ensureMyCode();
+      const me = currentUser.uid;
+      friendsUnsubs.push(db.collection('users').doc(me).collection('friends').onSnapshot(s => { friendsCache = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriendsUI(); }, e => { lastFriendsError = e; }));
+      friendsUnsubs.push(db.collection('friend_requests').where('to', '==', me).onSnapshot(s => { requestsCache = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriendsUI(); }, e => { lastFriendsError = e; }));
+      friendsUnsubs.push(db.collection('invites').where('to', '==', me).onSnapshot(s => {
+        s.docChanges().forEach(ch => {
+          if (ch.type !== 'added') return;
+          const inv = { id: ch.doc.id, ...ch.doc.data() };
+          if (Date.now() - (inv.createdAt || 0) > 120000) { ch.doc.ref.delete().catch(() => {}); return; }
+          showInvite(inv);
+        });
+      }, e => { lastFriendsError = e; }));
+      friendsUnsubs.push(db.collection('chats').where('participants', 'array-contains', me).onSnapshot(s => {
+        chatsByFriend = {};
+        s.docs.forEach(d => {
+          const data = d.data(); const other = (data.participants || []).find(u => u !== me);
+          if (other) chatsByFriend[other] = { id: d.id, ...data };
+        });
+        renderFriendsUI();
+      }, e => { lastFriendsError = e; }));
+      friendsReady = true; lastFriendsError = null; renderFriendsUI();
+    } catch (e) { console.warn('Friends init failed', e); lastFriendsError = e; friendsInitPromise = null; throw e; }
+  })();
+  friendsInitPromise.catch(() => {});
+  return friendsInitPromise;
+}
+function teardownFriends() {
+  friendsUnsubs.forEach(u => { try { u(); } catch (e) {} });
+  friendsUnsubs = []; friendsReady = false; friendsInitPromise = null; myFriendCode = null;
+  if (chatUnsub) { try { chatUnsub(); } catch (e) {} chatUnsub = null; }
+  chatsByFriend = {}; chatOpenWith = null; chatMsgsCache = []; $('chatOverlay').style.display = 'none';
+  friendsCache = []; requestsCache = []; currentInvite = null; $('inviteToast').style.display = 'none'; renderFriendsUI();
+}
+async function sendFriendRequest(raw) {
+  const code = (raw || '').trim().toUpperCase(); if (!code) return;
+  if (code === myFriendCode) return setFrMsg(frT('self'));
+  try {
+    const c = await db.collection('codes').doc(code).get();
+    if (!c.exists) return setFrMsg(frT('notfound'));
+    const to = c.data().uid;
+    if (friendsCache.some(f => f.uid === to)) return setFrMsg(frT('already'));
+    const incoming = requestsCache.find(r => r.from === to);
+    if (incoming) { await acceptRequest(incoming); return; }
+    await db.collection('friend_requests').doc(currentUser.uid + '_' + to).set({ from: currentUser.uid, fromName: myDisplayName(), to, createdAt: Date.now() });
+    setFrMsg(frT('sent')); $('frAddInput').value = '';
+  } catch (e) { setFrMsg(frErrText(e)); }
+}
+async function acceptRequest(r) {
+  try {
+    const me = currentUser.uid, other = r.from, now = Date.now();
+    const batch = db.batch();
+    batch.set(db.collection('users').doc(other).collection('friends').doc(me), { uid: me, name: myDisplayName(), since: now });
+    batch.set(db.collection('users').doc(me).collection('friends').doc(other), { uid: other, name: r.fromName || '?', since: now });
+    batch.delete(db.collection('friend_requests').doc(r.id));
+    await batch.commit();
+  } catch (e) { setFrMsg(frErrText(e)); }
+}
+async function declineRequest(r) { try { await db.collection('friend_requests').doc(r.id).delete(); } catch (e) { setFrMsg(frErrText(e)); } }
+async function removeFriend(f) {
+  if (!confirm(frT('confirmRemove'))) return;
+  try {
+    const me = currentUser.uid;
+    const batch = db.batch();
+    batch.delete(db.collection('users').doc(me).collection('friends').doc(f.uid));
+    batch.delete(db.collection('users').doc(f.uid).collection('friends').doc(me));
+    await batch.commit();
+  } catch (e) { setFrMsg(frErrText(e)); }
+}
+async function callFriend(f) {
+  const code = "CALL" + Math.random().toString(36).substring(2, 8).toUpperCase();
+  try { await db.collection('invites').add({ from: currentUser.uid, fromName: myDisplayName(), to: f.uid, room: code, createdAt: Date.now() }); } catch (e) { setFrMsg(frErrText(e)); return; }
+  currentCallFriend = f;
+  startCall(code, f, true);
+}
+function showInvite(inv) { currentInvite = inv; $('inviteText').textContent = frT('invite')(inv.fromName || '?'); $('inviteToast').style.display = 'block'; }
+async function dismissInvite(deleteDoc = true) { const inv = currentInvite; currentInvite = null; $('inviteToast').style.display = 'none'; if (inv && deleteDoc) { try { await db.collection('invites').doc(inv.id).delete(); } catch (e) {} } }
+$('inviteDecline').addEventListener('click', () => dismissInvite());
+$('inviteJoin').addEventListener('click', async () => {
+  const inv = currentInvite; if (!inv) return;
+  await dismissInvite();
+  const friend = friendsCache.find(f => f.uid === inv.from) || { uid: inv.from, name: inv.fromName };
+  currentCallFriend = friend;
+  startCall(inv.room, friend, false);
+});
+$('btnFriends').addEventListener('click', async () => {
+  $('landingOverlay').style.display = 'none'; $('friendsOverlay').style.display = 'flex';
+  applyFriendsLang(); renderFriendsUI();
+  if (!friendsReady) { setFrMsg(frT('wait')); try { await initFriends(); setFrMsg(''); } catch (e) { setFrMsg(frErrText(e)); } } else { setFrMsg(''); }
+});
+$('frBackBtn').addEventListener('click', () => { $('friendsOverlay').style.display = 'none'; $('landingOverlay').style.display = 'flex'; });
+$('frAddBtn').addEventListener('click', () => sendFriendRequest($('frAddInput').value));
+$('frAddInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendFriendRequest($('frAddInput').value); } });
+$('frCopyCode').addEventListener('click', () => { if (!myFriendCode) return; navigator.clipboard.writeText(myFriendCode).then(() => setFrMsg(frT('copied'))).catch(() => alert(myFriendCode)); });
+renderPlaylist();
+
+// ==========================================
+// Friends Chat
+// ==========================================
+const CHAT_LANGS = [['ar','🇹🇳 العربية'],['fr','🇫🇷 Français'],['en','🇬🇧 English'],['de','🇩🇪 Deutsch'],['tr','🇹🇷 Türkçe'],['it','🇮🇹 Italiano'],['zh','🇨🇳 中文'],['ru','🇷🇺 Русский'],['es','🇪🇸 Español'],['pt','🇵🇹 Português'],['nl','🇳🇱 Nederlands'],['no','🇳🇴 Norsk']];
+function populateChLang() {
+  if (_chLangPopulated) return;
+  const chLang = $('chLang');
+  chLang.innerHTML = '';
+  if (myLangSel) myLangSel.innerHTML = '';
+  CHAT_LANGS.forEach(([v, label]) => {
+    const o1 = document.createElement('option'); o1.value = v; o1.textContent = label; chLang.appendChild(o1);
+    if (myLangSel) {
+      const o2 = document.createElement('option'); o2.value = v; o2.textContent = label; myLangSel.appendChild(o2);
+    }
+  });
+  _chLangPopulated = true;
+}
+async function openChat(friend) {
+  if (!db || !currentUser || !friend) return;
+  chatOpenWith = friend; chatMsgsCache = []; seenIncomingVoiceIds = new Set(); chatSnapshotInitialized = false; setChatTranslationEnabled(false); populateChLang();
+  $('chName').textContent = friend.name || '?';
+  
+  if (myLangSel) myLangSel.value = myLang;
+
+  try {
+    const friendDoc = await db.collection('users').doc(friend.uid).get();
+    if (friendDoc.exists && friendDoc.data().lang) {
+      $('chLang').value = friendDoc.data().lang;
+    } else {
+      $('chLang').value = 'en';
+    }
+  } catch(e) {
+    $('chLang').value = 'en';
   }
 
-  // تمرير معلومات الشركة والحريف من لوحة المدير تلقائياً إلى الوكيل
+  $('chMsgs').innerHTML = ''; $('chStatus').textContent = 'جارٍ التحميل...';
+  $('friendsOverlay').style.display = 'none';
+  $('chatOverlay').style.display = 'flex';
+  const chatId = [currentUser.uid, friend.uid].sort().join('_');
+  await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, friend.uid].sort() }, { merge: true });
+  if (chatUnsub) { try { chatUnsub(); } catch (e) {} }
+  chatUnsub = db.collection('chats').doc(chatId).collection('messages').orderBy('createdAt', 'asc').limit(100)
+    .onSnapshot(snap => {
+      chatMsgsCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!chatSnapshotInitialized) { chatMsgsCache.filter(m => m.type === 'voice').forEach(m => seenIncomingVoiceIds.add(m.id)); chatSnapshotInitialized = true; }
+      renderChatMsgs(); $('chStatus').textContent = '';
+      try { db.collection('chats').doc(chatId).set({ ['unread_' + currentUser.uid]: 0 }, { merge: true }); } catch (e) {}
+    }, err => { $('chStatus').textContent = '⚠️ ' + (err.message || ''); });
+}
+function renderChatMsgs() {
+  const box = $('chMsgs'); box.innerHTML = '';
+  chatMsgsCache.forEach(m => {
+    const mine = m.from === currentUser.uid;
+    const div = document.createElement('div');
+    div.style.cssText = 'max-width:88%; padding:10px 14px; border-radius:16px; font-size:14px; line-height:1.5; overflow-wrap:anywhere; border:1px solid rgba(255,255,255,0.1); ' +
+      (mine ? 'align-self:flex-end; background:linear-gradient(135deg, rgba(99,102,241,.9), rgba(79,70,229,.9)); color:#fff; border-bottom-right-radius:4px;' : 'align-self:flex-start; background:rgba(255,255,255,.1); color:#fff; border-bottom-left-radius:4px;');
+    if (m.type === 'file' && m.fileUrl) {
+      const mime = String(m.contentType || '');
+      if (mime.startsWith('image/')) {
+        const img = document.createElement('img'); img.src = m.fileUrl; img.alt = m.fileName || 'Image';
+        img.loading = 'lazy'; img.style.cssText = 'display:block;max-width:min(240px,65vw);max-height:260px;border-radius:10px;object-fit:contain;';
+        img.addEventListener('click', () => window.open(m.fileUrl, '_blank', 'noopener'));
+        div.appendChild(img);
+      } else if (mime.startsWith('video/')) {
+        const video = document.createElement('video'); video.src = m.fileUrl; video.controls = true; video.playsInline = true;
+        video.style.cssText = 'display:block;max-width:min(260px,70vw);max-height:260px;border-radius:10px;'; div.appendChild(video);
+      }
+      const link = document.createElement('a'); link.href = m.fileUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      link.textContent = '📎 ' + (m.fileName || 'فتح الملف') + ' (' + formatFileSize(m.size || 0) + ')';
+      link.style.cssText = 'display:block;color:#bfdbfe;margin-top:7px;word-break:break-all;'; div.appendChild(link);
+    } else {
+      const textNode = document.createElement('div'); textNode.textContent = m.text || ''; textNode.style.whiteSpace = 'pre-wrap'; div.appendChild(textNode);
+      if (m.translated && m.translated !== m.text) {
+        const translated = document.createElement('div'); translated.textContent = '↳ ' + m.translated;
+        translated.style.cssText = 'font-size:12px;opacity:.82;font-style:italic;margin-top:5px;white-space:pre-wrap;'; div.appendChild(translated);
+      }
+      if (m.type === 'voice' && !mine && m.translated && !seenIncomingVoiceIds.has(m.id)) {
+        seenIncomingVoiceIds.add(m.id);
+        // النطق للرسائل الصوتية المترجمة فقط؛ لا نرسل ولا نشغّل التسجيل الأصلي.
+        setTimeout(() => { if (chatOpenWith && currentUser) speak(m.translated, m.targetLang || myLang); }, 80);
+      }
+    }
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+function formatFileSize(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B','KB','MB','GB']; let n = bytes, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+async function setChatTranslationEnabled(enabled) {
+  const btn = $('chTranslateToggle');
+  if (enabled) {
+    if (!chatOpenWith || !currentUser) { if ($('chStatus')) $('chStatus').textContent = 'افتح محادثة صديق أولاً.'; return false; }
+    try {
+      if (!chatContinuousStream) chatContinuousStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      chatTranslationEnabled = true;
+      startChatContinuousSegment();
+      if (btn) { btn.classList.add('active'); btn.setAttribute('aria-pressed','true'); btn.title = 'الترجمة مستمرة — اضغط لإيقافها'; }
+      if ($('chMic')) { $('chMic').textContent = '📤'; $('chMic').title = 'إرسال المقطع الصوتي الحالي مترجماً؛ يستمر التسجيل بعد الإرسال'; }
+      $('chStatus').textContent = '🌐 الترجمة مستمرة. تحدث، ثم اضغط 📤 لإرسال كلامك مترجماً.';
+      return true;
+    } catch (e) {
+      chatTranslationEnabled = false;
+      if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); }
+      $('chStatus').textContent = '⚠️ لم أتمكن من تشغيل الميكروفون: ' + (e.message || e);
+      return false;
+    }
+  }
+  chatTranslationEnabled = false;
+  chatContinuousSendRequested = false;
+  if (chatContinuousRecorder && chatContinuousRecorder.state !== 'inactive') { try { chatContinuousRecorder.stop(); } catch (e) {} }
+  chatContinuousRecorder = null;
+  if (chatContinuousStream) { chatContinuousStream.getTracks().forEach(t => t.stop()); chatContinuousStream = null; }
+  chatContinuousChunks = [];
+  if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); btn.title = 'اضغط لتشغيل الترجمة المستمرة'; }
+  if ($('chMic')) { $('chMic').textContent = '🎤'; $('chMic').title = 'اضغط لبدء التسجيل ثم اضغط ثانية لإرساله'; }
+  if ($('chStatus')) $('chStatus').textContent = 'الترجمة متوقفة.';
+  return true;
+}
+function startChatContinuousSegment() {
+  if (!chatTranslationEnabled || !chatContinuousStream || chatContinuousRecorder) return;
+  const mimeType = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!mimeType) { $('chStatus').textContent = '⚠️ صيغة التسجيل غير مدعومة في هذا المتصفح.'; setChatTranslationEnabled(false); return; }
+  chatContinuousChunks = []; chatContinuousSendRequested = false;
+  const recorder = new MediaRecorder(chatContinuousStream, { mimeType });
+  chatContinuousRecorder = recorder;
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chatContinuousChunks.push(e.data); };
+  recorder.onerror = e => { console.error('Continuous voice recorder error', e); $('chStatus').textContent = '⚠️ حدث خطأ أثناء التسجيل.'; };
+  recorder.onstop = () => {
+    const chunks = chatContinuousChunks.slice();
+    const shouldSend = chatContinuousSendRequested;
+    const type = recorder.mimeType || mimeType;
+    chatContinuousRecorder = null; chatContinuousChunks = []; chatContinuousSendRequested = false;
+    if (window._chatContinuousMaxTimer) { clearTimeout(window._chatContinuousMaxTimer); window._chatContinuousMaxTimer = null; }
+    if (chatTranslationEnabled && chatContinuousStream && chatContinuousStream.active) startChatContinuousSegment();
+    if (shouldSend && chunks.length) processChatVoiceSegment(new Blob(chunks, { type }));
+  };
+  recorder.start();
+  window._chatContinuousMaxTimer = setTimeout(() => { if (chatTranslationEnabled && chatContinuousRecorder === recorder && recorder.state === 'recording') sendChatContinuousSegment(); }, 120000);
+}
+async function processChatVoiceSegment(blob) {
+  if (chatVoiceSendBusy) { $('chStatus').textContent = '⏳ انتظر انتهاء ترجمة المقطع السابق.'; return; }
+  if (!blob || blob.size < 1200) { $('chStatus').textContent = 'لم يتم التقاط كلام واضح بعد.'; return; }
+  chatVoiceSendBusy = true; $('chStatus').textContent = '⏳ جارٍ تحويل كلامك وترجمته...';
+  try {
+    const formData = new FormData();
+    const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+    formData.append('file', blob, 'friend-voice.' + ext);
+    formData.append('target_lang', $('chLang').value || 'en');
+    formData.append('language', '');
+    formData.append('duration_ms', '10000');
+    const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
+    const original = (data.original || '').trim(); const translated = (data.translated || '').trim();
+    if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
+    if (!translated || translated === original) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
+    await sendChatMessage(original, translated, 'voice');
+  } catch (e) { $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e); }
+  finally { chatVoiceSendBusy = false; }
+}
+function sendChatContinuousSegment() {
+  if (!chatTranslationEnabled || !chatContinuousRecorder || chatContinuousRecorder.state !== 'recording') return;
+  chatContinuousSendRequested = true;
+  try { chatContinuousRecorder.stop(); $('chStatus').textContent = '📤 أُرسل المقطع للترجمة؛ يمكنك مواصلة الكلام.'; }
+  catch (e) { $('chStatus').textContent = '⚠️ تعذر إنهاء المقطع.'; }
+}
+
+// Updated to accept overrideText
+async function translateFriendText(text, targetLang) {
+  const response = await fetch(BASE_SERVER_URL + '/translate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, source_lang: myLang || 'ar', target_lang: targetLang || 'en' })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.translated) throw new Error(data.detail || 'تعذرت الترجمة');
+  return data.translated;
+}
+async function sendChatMessage(overrideText = null, overrideTranslated = null, messageType = 'text') {
+  const text = (overrideText !== null ? String(overrideText) : ($('chInput').value || '')).trim();
+  if (!text || !chatOpenWith || !db || !currentUser) return;
+  if (messageType === 'text') $('chInput').value = '';
+  $('chStatus').textContent = '⏳ جاري الإرسال...';
+  const targetLang = $('chLang').value || 'en';
+  let translated = overrideTranslated || '';
+  if (chatTranslationEnabled && !translated && targetLang !== myLang) {
+    try { translated = await translateFriendText(text, targetLang); }
+    catch (e) { $('chStatus').textContent = '⚠️ فشلت الترجمة ولم يُرسل الصوت: ' + e.message; return; }
+  }
+  try {
+    const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
+    await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, chatOpenWith.uid].sort() }, { merge: true });
+    const now = Date.now();
+    await db.collection('chats').doc(chatId).collection('messages').add({
+      from: currentUser.uid, fromName: myDisplayName(), text, translated,
+      fromLang: myLang, targetLang, type: messageType, createdAt: now
+    });
+    await db.collection('chats').doc(chatId).set({
+      participants: [currentUser.uid, chatOpenWith.uid].sort(),
+      lastMessage: messageType === 'voice' ? '🎤 ' + (translated || text) : text,
+      lastAt: now, ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
+    }, { merge: true });
+    $('chStatus').textContent = '';
+  } catch (e) { $('chStatus').textContent = '⚠️ فشل الإرسال: ' + (e.message || ''); }
+}
+async function uploadChatFiles(fileList) {
+  if (!chatOpenWith || !currentUser || !db) return;
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
+  await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, chatOpenWith.uid].sort() }, { merge: true });
+  for (const file of files) {
+    if (file.size > CHAT_FILE_MAX_BYTES) { $('chStatus').textContent = '⚠️ الحد الأقصى لكل ملف 50 ميغابايت: ' + file.name; continue; }
+    if (!(file.type.startsWith('image/') || file.type.startsWith('video/') || /^(application|text)\//.test(file.type) || /\.(pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|odt|ods)$/i.test(file.name))) {
+      $('chStatus').textContent = '⚠️ نوع الملف غير مدعوم: ' + file.name; continue;
+    }
+    try {
+      $('chStatus').textContent = '⬆️ رفع ' + file.name + '...';
+      const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, '_').slice(0,120) || 'file';
+      const path = 'chats/' + chatId + '/' + currentUser.uid + '/' + Date.now() + '_' + safeName;
+      const ref = firebaseStorage.ref().child(path);
+      const task = ref.put(file, { contentType: file.type || 'application/octet-stream', customMetadata: { ownerUid: currentUser.uid, chatId } });
+      await new Promise((resolve, reject) => task.on('state_changed', snap => {
+        const pct = Math.round(snap.bytesTransferred / snap.totalBytes * 100);
+        $('chStatus').textContent = '⬆️ ' + file.name + ' — ' + pct + '%';
+      }, reject, resolve));
+      const url = await ref.getDownloadURL(); const now = Date.now();
+      await db.collection('chats').doc(chatId).collection('messages').add({
+        from: currentUser.uid, fromName: myDisplayName(), type: 'file', fileUrl: url,
+        storagePath: path, fileName: file.name, contentType: file.type || 'application/octet-stream',
+        size: file.size, fromLang: myLang, createdAt: now
+      });
+      await db.collection('chats').doc(chatId).set({
+        participants: [currentUser.uid, chatOpenWith.uid].sort(), lastMessage: '📎 ' + file.name,
+        lastAt: now, ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
+      }, { merge: true });
+      $('chStatus').textContent = '✅ تم إرسال ' + file.name;
+    } catch (e) { console.error('File upload failed', e); $('chStatus').textContent = '⚠️ فشل رفع الملف: ' + (e.message || e); }
+  }
+}
+
+if ($('chBack')) $('chBack').addEventListener('click', () => {
+  $('chatOverlay').style.display = 'none';
+  setChatTranslationEnabled(false);
+  $('friendsOverlay').style.display = 'flex';
+  if (chatUnsub) { try { chatUnsub(); } catch (e) {} chatUnsub = null; }
+  chatOpenWith = null;
+});
+if ($('chSend')) $('chSend').addEventListener('click', () => sendChatMessage());
+if ($('chTranslateToggle')) $('chTranslateToggle').addEventListener('click', () => { if (chatTranslationEnabled) setChatTranslationEnabled(false); else setChatTranslationEnabled(true); });
+if ($('chAttach')) $('chAttach').addEventListener('click', () => $('chFileInput').click());
+if ($('chFileInput')) $('chFileInput').addEventListener('change', e => { uploadChatFiles(e.target.files); e.target.value = ''; });
+if ($('chInput')) $('chInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
+});
+
+// Chat Voice Recording
+if ($('chMic')) {
+  $('chMic').addEventListener('click', async () => {
+    if (chatTranslationEnabled) { sendChatContinuousSegment(); return; }
+    if (chatMicRecorder && chatMicRecorder.state === 'recording') {
+      chatMicRecorder.stop();
+      $('chMic').classList.remove('recording');
+      $('chStatus').textContent = '⏳ جاري استخراج النص وترجمته...';
+      return;
+    }
+    try {
+      chatMicStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+      chatMicRecorder = new MediaRecorder(chatMicStream, { mimeType });
+      chatMicChunks = [];
+      chatMicRecorder.ondataavailable = e => { if (e.data.size > 0) chatMicChunks.push(e.data); };
+      
+      chatMicRecorder.onstop = async () => {
+        chatMicStream.getTracks().forEach(t => t.stop());
+        const durationMs = Date.now() - chatMicStartTime;
+        if (durationMs < 500) {
+           $('chStatus').textContent = '⚠️ التسجيل قصير جداً.';
+           return;
+        }
+        const blob = new Blob(chatMicChunks, { type: chatMicRecorder.mimeType });
+        const targetLang = $('chLang').value || 'en';
+        const formData = new FormData();
+        formData.append('file', blob, 'audio.webm');
+        formData.append('target_lang', targetLang);
+        formData.append('language', chatTranslationEnabled ? '' : myLang);
+        formData.append('duration_ms', String(durationMs));
+        
+        try {
+          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.original && data.original.length > 1) {
+              const voiceText = chatTranslationEnabled ? data.original : data.original;
+              const voiceTranslation = chatTranslationEnabled ? data.translated : '';
+              if (chatTranslationEnabled && (!voiceTranslation || voiceTranslation.trim() === voiceText.trim())) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
+              await sendChatMessage(voiceText, voiceTranslation, 'voice');
+            } else {
+              $('chStatus').textContent = '⚠️ لم يتم التعرف على كلام.';
+            }
+          } else {
+            $('chStatus').textContent = '⚠️ حدث خطأ في السيرفر.';
+          }
+        } catch(e) {
+          $('chStatus').textContent = '⚠️ تعذر الاتصال بالسيرفر.';
+        }
+      };
+      chatMicRecorder.start();
+      chatMicStartTime = Date.now();
+      $('chMic').classList.add('recording');
+      $('chStatus').textContent = '🎤 جاري التسجيل... اضغط للإيقاف.';
+    } catch(e) {
+      $('chStatus').textContent = '⚠️ تعذر الوصول للمايكروفون.';
+    }
+  });
+}
+
+// ==========================================
+// Core Functions
+// ==========================================
+async function speak(text, lang) {
+  if (!text) return;
+  stopAudio();
+  const cleaned = cleanTextForTTS(text);
+  if (!cleaned) return;
+  const myId = ++currentSpeechId;
+  isBotTalking = true; setAvatarState(true);
+  try {
+    const voice = voiceSelect ? voiceSelect.value : 'woman';
+    const res = await fetch(TTS_URL, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: cleaned.slice(0, 4000), lang: lang || 'ar', voice, session_id: SESSION_ID })
+    });
+    if (!res.ok) throw new Error('tts ' + res.status);
+    if (myId !== currentSpeechId) return;
+    const blob = await res.blob(); const url = URL.createObjectURL(blob);
+    currentAudio = new Audio(url);
+    currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); };
+    currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); };
+    await currentAudio.play().catch(() => {});
+    return;
+  } catch (e) {}
+  if (myId !== currentSpeechId) return;
+  if ('speechSynthesis' in window) {
+    try {
+      const utt = new SpeechSynthesisUtterance(cleaned);
+      utt.lang = localeFor(lang || 'ar');
+      utt.onend = () => { isBotTalking = false; setAvatarState(false); };
+      utt.onerror = () => { isBotTalking = false; setAvatarState(false); };
+      speechSynthesis.speak(utt);
+    } catch (e) { isBotTalking = false; setAvatarState(false); }
+  } else { isBotTalking = false; setAvatarState(false); }
+}
+function stopAudio() {
+  currentSpeechId++;
+  if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
+  if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+  isBotTalking = false; setAvatarState(false);
+}
+function setAvatarState(talking) {
+  try {
+    if (avatarVideo && avatarVideo.style.display === 'block' && avatarVideo.src) {
+      if (talking) avatarVideo.play().catch(() => {});
+      else { avatarVideo.pause(); try { avatarVideo.currentTime = 0; } catch (e) {} }
+    }
+  } catch (e) {}
+}
+
+// ==========================================
+// WebRTC Call & WS
+// ==========================================
+function startPing() {
+  stopPing();
+  pingInterval = setInterval(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) { try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) {} }
+  }, 20000);
+}
+function stopPing() { if (pingInterval) { clearInterval(pingInterval); pingInterval = null; } }
+function connectWS(roomCode) {
+  try { if (ws) ws.close(); } catch (e) {}
+  ws = new WebSocket(BASE_SERVER_URL.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws/' + String(roomCode).toUpperCase());
+  ws.onopen = () => { try { ws.send(JSON.stringify({ type: 'join', name: myDisplayName(), lang: myLang, listen_lang: myListenLang })); } catch (e) {} startPing(); };
+  ws.onmessage = (evt) => { try { handleWSMessage(JSON.parse(evt.data)); } catch (e) { console.warn('ws parse', e); } };
+  ws.onerror = () => callStatus.textContent = '⚠️ خطأ في الاتصال';
+  ws.onclose = () => {
+    stopPing();
+    if (shouldReconnect && hasJoinedOnce && currentRoomCode) {
+      if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = setTimeout(() => { if (shouldReconnect && currentRoomCode) connectWS(currentRoomCode); }, 3000);
+    }
+  };
+}
+async function handleWSMessage(msg) {
+  if (!msg || !msg.type) return;
+  if (msg.type === 'pong') return;
+  if (msg.type === 'error') { callStatus.textContent = '⚠️ ' + (msg.message || 'خطأ'); return; }
+  if (msg.type === 'joined') {
+    hasJoinedOnce = true;
+    callStatus.textContent = '✅ متصل';
+    if (callIsCaller && msg.users && msg.users.length > 1) {
+      setTimeout(() => startVideoCall(true), 300);
+    }
+    return;
+  }
+  if (msg.type === 'user_joined') {
+    callStatus.textContent = '👋 انضم الصديق';
+    if (callIsCaller) {
+      setTimeout(() => startVideoCall(true), 300);
+    }
+    return;
+  }
+  if (msg.type === 'user_left') { callStatus.textContent = '👋 غادر الصديق'; endCall(); return; }
+  if (msg.type === 'rtc-offer') { await handleRtcOffer(msg.offer); return; }
+  if (msg.type === 'rtc-answer') { await handleRtcAnswer(msg.answer); return; }
+  if (msg.type === 'rtc-ice') { await handleRtcIce(msg.candidate); return; }
+  if (msg.type === 'translated') {
+    if (msg.is_mine) return;
+    if (!isCallTranslating || !msg.translated) return;
+    callTranslateBox.style.display = 'flex';
+    callTransOriginal.textContent = msg.original || '';
+    callTransTranslated.textContent = msg.translated;
+    speak(msg.translated, msg.target_lang || myListenLang);
+    return;
+  }
+}
+async function handleRtcOffer(offer) {
+  try {
+    if (!pc) await startVideoCall(false);
+    await pc.setRemoteDescription(offer);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'rtc-answer', answer }));
+    for (const c of iceCandidatesQueue) { try { await pc.addIceCandidate(c); } catch (e) {} }
+    iceCandidatesQueue = [];
+  } catch (e) { console.warn('rtc offer', e); }
+}
+async function handleRtcAnswer(answer) {
+  try {
+    if (!pc || pc.signalingState !== 'have-local-offer') return;
+    await pc.setRemoteDescription(answer);
+    for (const c of iceCandidatesQueue) { try { await pc.addIceCandidate(c); } catch (e) {} }
+    iceCandidatesQueue = [];
+  } catch (e) { console.warn('rtc answer', e); }
+}
+async function handleRtcIce(candidate) {
+  if (!candidate) return;
+  if (!pc || !pc.remoteDescription) { iceCandidatesQueue.push(candidate); return; }
+  try { await pc.addIceCandidate(candidate); } catch (e) {}
+}
+async function startVideoCall(isCaller = false) {
+  if (!localStream) {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      callLocalVideo.srcObject = localStream;
+      isCameraOn = true; callCamBtn.classList.remove('off');
+      isWebRtcMicOn = true; callMicBtn.classList.remove('off');
+      localStream.getAudioTracks().forEach(t => t.enabled = true);
+    } catch (err) {
+      callStatus.textContent = '⚠️ تعذر الوصول للكاميرا/المايك';
+      return;
+    }
+  }
+  if (!pc) {
+    const iceServers = [
+      { urls: 'stun:stun.relay.metered.ca:80' },
+      { urls: 'turn:global.relay.metered.ca:80', username: '4201486c5fb862688f36878e', credential: 'r55gTJrk5t/MiLew' },
+      { urls: 'turn:global.relay.metered.ca:443', username: '4201486c5fb862688f36878e', credential: 'r55gTJrk5t/MiLew' }
+    ];
+    pc = new RTCPeerConnection({ iceServers: iceServers });
+    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+    pc.ontrack = (event) => {
+      const stream = event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
+      callRemoteVideo.srcObject = stream;
+      remoteAudioStream = stream;
+      callRemoteVideo.muted = isCallTranslating;
+      callRemoteVideo.play().catch(e => {});
+      callStatus.textContent = '✅ المكالمة جارية';
+      if (isCallTranslating && !audioRecorder) startRemoteAudioCapture();
+    };
+    pc.onicecandidate = (event) => { if (event.candidate && ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'rtc-ice', candidate: event.candidate })); } };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+        callStatus.textContent = '⚠️ إعادة الاتصال...';
+        pc.restartIce();
+        if(isCaller) pc.createOffer({iceRestart: true}).then(offer => { pc.setLocalDescription(offer); ws.send(JSON.stringify({ type: 'rtc-offer', offer: offer })); });
+      }
+    };
+  }
+  if (isCaller) {
+    const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+    ws.send(JSON.stringify({ type: 'rtc-offer', offer: offer })); callStatus.textContent = '📡 جاري طلب الاتصال...';
+  }
+}
+async function startCall(roomCode, friend, isCaller = false) {
+  callIsCaller = isCaller;
+  currentRoomCode = String(roomCode).toUpperCase();
+  myLang = langA.value || 'ar';
+  shouldReconnect = true; hasJoinedOnce = false;
+  _chLangPopulated = false;
+  $('friendsOverlay').style.display = 'none';
+  $('chatOverlay').style.display = 'none';
+  callOverlay.style.display = 'flex';
+  callStatus.textContent = '⏳ جاري الاتصال...';
+  callTranslateBox.style.display = 'none';
+  callRemoteVideo.srcObject = null;
+  callRemoteVideo.muted = false;
+  remoteAudioStream = null;
+  isCallTranslating = false; callTransBtn.classList.remove('active');
+  if (!_chLangPopulated) {
+    callLangSelect.innerHTML = '';
+    CHAT_LANGS.forEach(([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; callLangSelect.appendChild(o); });
+  }
+  callLangSelect.value = myLang;
+  myListenLang = callLangSelect.value;
+  connectWS(currentRoomCode);
+}
+function endCall() {
+  shouldReconnect = false;
+  if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+  stopPing();
+  if (ws) { ws.close(); ws = null; }
+  if (pc) { pc.close(); pc = null; }
+  callRemoteVideo.muted = false;
+  remoteAudioStream = null;
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  if (localRecorder && localRecorder.state === 'recording') localRecorder.stop();
+  if (isCallTranslating) stopCallTranslation();
+  stopAudio();
+  callRemoteVideo.muted = false;
+  callRemoteVideo.srcObject = null; callLocalVideo.srcObject = null;
+  callOverlay.style.display = 'none';
+  currentRoomCode = ''; pc = null; iceCandidatesQueue = []; currentCallFriend = null;
+  $('friendsOverlay').style.display = 'flex';
+}
+callEndBtn.addEventListener('click', endCall);
+callMicBtn.addEventListener('click', () => {
+  isWebRtcMicOn = !isWebRtcMicOn;
+  if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = isWebRtcMicOn);
+  callMicBtn.classList.toggle('off', !isWebRtcMicOn);
+  callMicBtn.textContent = isWebRtcMicOn ? '🎤' : '🔇';
+});
+callCamBtn.addEventListener('click', () => {
+  isCameraOn = !isCameraOn;
+  if (localStream) { const t = localStream.getVideoTracks()[0]; if(t) t.enabled = isCameraOn; }
+  callCamBtn.classList.toggle('off', !isCameraOn);
+});
+callLangSelect.addEventListener('change', () => {
+  myListenLang = callLangSelect.value;
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'change_lang', lang: myLang, listen_lang: myListenLang }));
+  }
+});
+callTransBtn.addEventListener('click', () => {
+  if (isCallTranslating) stopCallTranslation();
+  else startCallTranslation();
+});
+async function startCallTranslation() {
+  if (isCallTranslating) return;
+  if (!remoteAudioStream || !remoteAudioStream.getAudioTracks().some(t => t.readyState === 'live')) {
+    callStatus.textContent = '⏳ انتظر اتصال صوت الطرف الآخر ثم اضغط الترجمة';
+    return;
+  }
+  try {
+    // لا نطلب ميكروفونك: نسجل الصوت الوارد من الطرف الآخر عبر WebRTC فقط.
+    isCallTranslating = true;
+    callRemoteVideo.muted = true; // سماع صوت المترجم فقط
+    callTransBtn.classList.add('active');
+    callTranslateBox.style.display = 'flex';
+    callTransOriginal.textContent = '...';
+    callTransTranslated.textContent = 'بدأت الترجمة';
+    await startRemoteAudioCapture();
+    callStatus.textContent = '🌐 الترجمة مفعّلة — تسمع صوت المترجم فقط';
+  } catch (e) {
+    console.error('Call translation start failed:', e);
+    isCallTranslating = false;
+    callRemoteVideo.muted = false;
+    callTransBtn.classList.remove('active');
+    callStatus.textContent = '⚠️ تعذر تشغيل الترجمة: ' + (e.message || 'خطأ صوتي');
+  }
+}
+
+async function startRemoteAudioCapture() {
+  if (!isCallTranslating || audioRecorder || !remoteAudioStream) return;
+  const audioTracks = remoteAudioStream.getAudioTracks().filter(t => t.readyState === 'live');
+  if (!audioTracks.length) throw new Error('لم يصل مسار صوت الطرف الآخر');
+  const incomingAudio = new MediaStream(audioTracks);
+  const mimeType = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!mimeType) throw new Error('المتصفح لا يدعم تسجيل الصوت الوارد');
+  let stopped = false;
+  const recordSegment = () => {
+    if (!isCallTranslating || stopped || !remoteAudioStream) return;
+    const rec = new MediaRecorder(incomingAudio, { mimeType }); audioRecorder = rec;
+    const chunks = []; const segmentStarted = Date.now();
+    rec.ondataavailable = e => { if (e.data && e.data.size > 1000) chunks.push(e.data); };
+    rec.onerror = e => console.warn('Remote recorder error', e);
+    rec.onstop = () => {
+      if (audioRecorder === rec) audioRecorder = null;
+      const duration = Date.now() - segmentStarted;
+      if (chunks.length && duration >= 1500 && isCallTranslating) {
+        const blob = new Blob(chunks, { type: mimeType });
+        callTranslationQueue = callTranslationQueue.then(() => transcribeRemoteChunk(blob, duration)).catch(err => {
+          console.warn('Remote translation failed', err);
+          if (isCallTranslating) callStatus.textContent = '⚠️ تعذرت ترجمة مقطع؛ تستمر المكالمة';
+        });
+      }
+      if (isCallTranslating && !stopped) recordSegment();
+    };
+    rec.start();
+    window._callTranslationSegmentTimer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 12000);
+  };
+  recordSegment();
+  window._stopRemoteCapture = () => { stopped = true; if (window._callTranslationSegmentTimer) clearTimeout(window._callTranslationSegmentTimer); };
+}
+
+async function transcribeRemoteChunk(blob, durationMs = 12000) {
+  if (!isCallTranslating) return;
+  const formData = new FormData();
+  const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+  formData.append('file', blob, 'remote-audio.' + ext);
+  // myLang هي لغة كلام المستخدم المحلي؛ نحتاج لغة الطرف الآخر كمصدر.
+  // يستعمل إعداد اللغة المقابل في واجهة Face-to-Face كأفضل قيمة افتراضية.
+  // اترك لغة المصدر فارغة كي يكتشف Whisper لغة الطرف الآخر تلقائياً.
+  formData.append('target_lang', myListenLang);
+  formData.append('language', '');
+  formData.append('duration_ms', String(durationMs));
+  const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+  if (!response.ok) throw new Error('transcribe HTTP ' + response.status);
+  const data = await response.json();
+  if (!isCallTranslating || !data.original || data.original.length < 2) return;
+  const translated = (data.translated || '').trim();
+  if (!translated || translated === data.original.trim()) {
+    callStatus.textContent = '⚠️ وصل الكلام لكن لم تنتج ترجمة؛ تحقق من لغة الطرف الآخر ومفتاح Groq';
+    return;
+  }
+  callTransOriginal.textContent = data.original;
+  callTransTranslated.textContent = translated;
+  speak(translated, myListenLang);
+}
+
+function stopCallTranslation() {
+  if (!isCallTranslating) return;
+  isCallTranslating = false;
+  if (window._stopRemoteCapture) { try { window._stopRemoteCapture(); } catch (e) {} window._stopRemoteCapture = null; }
+  if (window._callTranslationSegmentTimer) { clearTimeout(window._callTranslationSegmentTimer); window._callTranslationSegmentTimer = null; }
+  if (audioRecorder && audioRecorder.state !== 'inactive') { try { audioRecorder.stop(); } catch (e) {} }
+  audioRecorder = null;
+  callRemoteVideo.muted = false; // الرجوع لصوت الهاتف الأصلي
+  callTransBtn.classList.remove('active');
+  callTranslateBox.style.display = 'none';
+  stopAudio(); // إيقاف أي جملة مترجمة ما زالت تعمل
+  callStatus.textContent = '📞 المكالمة عادية — الصوت الأصلي للطرف الآخر';
+}
+
+</script>
+</body>
+</html>
