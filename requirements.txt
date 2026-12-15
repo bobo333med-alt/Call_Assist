@@ -1,6 +1,7 @@
 fastapi
-uvicorn
+uvicorn[standard]
+openai
 httpx
-pydantic
 python-multipart
-firebase-admin
+livekit-api
+edge-tts>=6.1.9
