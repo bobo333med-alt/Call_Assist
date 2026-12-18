@@ -1,4 +1,4 @@
-import os, json, time, asyncio, tempfile, logging, secrets, hashlib
+import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess
 from typing import Optional, Dict
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from openai import AsyncOpenAI
 import edge_tts
+import imageio_ffmpeg
 from ai_router import call_ai, extract_text
 
 logging.basicConfig(level=logging.INFO)
@@ -131,21 +132,32 @@ async def tts_endpoint(req: TTSRequest):
 async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0)):
     name=(file.filename or "audio.webm").lower()
     ctype=(file.content_type or "").lower()
-    if name.endswith((".mp4",".mov",".m4v")) or ctype.startswith("video/"):
-        raise HTTPException(415,"رفع الفيديو يحتاج استخراج المسار الصوتي أولاً؛ أرسل ملفاً صوتياً حالياً.")
-    if not (ctype.startswith("audio/") or name.endswith((".webm",".wav",".mp3",".m4a",".ogg",".mpga",".mpeg")) or ctype=="application/octet-stream"):
-        raise HTTPException(415,"نوع الملف غير مدعوم؛ أرسل تسجيلاً صوتياً.")
+    video_exts=(".mp4",".mov",".m4v",".webm",".avi",".mkv")
+    is_video=ctype.startswith("video/") or name.endswith(video_exts)
+    audio_exts=(".webm",".wav",".mp3",".m4a",".ogg",".mpga",".mpeg",".flac")
+    if not is_video and not (ctype.startswith("audio/") or name.endswith(audio_exts) or ctype=="application/octet-stream"):
+        raise HTTPException(415,"نوع الملف غير مدعوم؛ أرسل ملفاً صوتياً أو فيديو.")
     data=await file.read(25*1024*1024+1)
     if len(data)>25*1024*1024: raise HTTPException(413,"حجم الملف يتجاوز 25MB")
     if len(data)<1000: return {"original":"","translated":"","reason":"too_small"}
     if not os.getenv("GROQ_API_KEY"): raise HTTPException(503,"GROQ_API_KEY غير مضبوط في Render")
-    suffix=os.path.splitext(name)[1] or ".webm"
-    path=None
+    source_path=None
+    audio_path=None
     try:
+        suffix=os.path.splitext(name)[1] or (".mp4" if is_video else ".webm")
         with tempfile.NamedTemporaryFile(delete=False,suffix=suffix) as tmp:
-            tmp.write(data); path=tmp.name
+            tmp.write(data); source_path=tmp.name
+        if is_video:
+            audio_path=source_path+".wav"
+            ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+            result=subprocess.run([ffmpeg,"-y","-i",source_path,"-vn","-ac","1","-ar","16000","-t","600","-f","wav",audio_path],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=90)
+            if result.returncode!=0 or not os.path.exists(audio_path) or os.path.getsize(audio_path)<1000:
+                detail=result.stderr.decode("utf-8","ignore")[-500:]
+                raise HTTPException(422,"تعذر استخراج الصوت من الفيديو. "+detail[-250:])
+        else:
+            audio_path=source_path
         client=AsyncOpenAI(base_url=GROQ_BASE,api_key=os.getenv("GROQ_API_KEY"),timeout=120)
-        with open(path,"rb") as audio:
+        with open(audio_path,"rb") as audio:
             args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
             if language and language.lower() in LANG_NAMES: args["language"]=language.lower()
             result=await client.audio.transcriptions.create(**args)
@@ -154,14 +166,20 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","russian":"ru"}
         src=aliases.get(detected,detected)
         if not original: return {"original":"","translated":"","reason":"no_speech"}
-        translated=await translate_text(original,src,(target_lang or "ar").lower()) if (target_lang or "ar").lower()!=src else original
-        return {"original":original,"translated":translated,"source_lang":src,"reason":"ok"}
+        target=(target_lang or "ar").lower()
+        translated=await translate_text(original,src,target) if target!=src else original
+        return {"original":original,"translated":translated,"source_lang":src,"reason":"ok","media_type":"video" if is_video else "audio"}
     except HTTPException: raise
+    except subprocess.TimeoutExpired:
+        raise HTTPException(408,"استغرق استخراج الصوت من الفيديو وقتاً أطول من المسموح.")
     except Exception as e:
         log.exception("Transcription failed")
         raise HTTPException(502,f"فشل تحويل الصوت إلى نص: {str(e)[:180]}")
     finally:
-        if path and os.path.exists(path): os.remove(path)
+        for path in (audio_path,source_path):
+            if path and os.path.exists(path):
+                try: os.remove(path)
+                except OSError: pass
 
 class Rooms:
     def __init__(self): self.rooms={}; self.lock=asyncio.Lock()
@@ -199,11 +217,12 @@ async def websocket_endpoint(ws: WebSocket,room_code: str):
             msg=await ws.receive_json(); typ=msg.get("type")
             if typ=="ping": await ws.send_json({"type":"pong"})
             elif typ=="change_lang":
-                users=await rooms.users(code)
-                if ws in users:
-                    async with rooms.lock:
-                        rooms.rooms[code]["users"][ws]["lang"]=msg.get("lang",lang)
-                        rooms.rooms[code]["users"][ws]["listen_lang"]=msg.get("listen_lang",listen)
+                lang=msg.get("lang",lang)
+                listen=msg.get("listen_lang",listen or lang)
+                async with rooms.lock:
+                    if code in rooms.rooms and ws in rooms.rooms[code]["users"]:
+                        rooms.rooms[code]["users"][ws]["lang"]=lang
+                        rooms.rooms[code]["users"][ws]["listen_lang"]=listen
             elif typ in ("rtc-offer","rtc-answer","rtc-ice"):
                 await rooms.broadcast(code,msg,exclude=ws)
             elif typ=="message":
