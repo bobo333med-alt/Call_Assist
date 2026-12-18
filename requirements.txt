@@ -5,3 +5,5 @@ httpx
 python-multipart
 livekit-api
 edge-tts>=6.1.9
+
+imageio-ffmpeg>=0.5.1
