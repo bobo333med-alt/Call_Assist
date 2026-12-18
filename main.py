@@ -1,87 +1,256 @@
-import os, json
-from fastapi import FastAPI
+import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess
+from typing import Optional, Dict
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
+from openai import AsyncOpenAI
+import edge_tts
+import imageio_ffmpeg
 from ai_router import call_ai, extract_text
 
-app = FastAPI(title="Call-Assist API")
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("call-assist")
+app = FastAPI(title="Call-Assist API", version="2.0")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
-)
+GROQ_BASE = "https://api.groq.com/openai/v1"
+LANG_NAMES = {"ar":"Arabic","fr":"French","en":"English","de":"German","tr":"Turkish","it":"Italian","zh":"Chinese","ru":"Russian","es":"Spanish","pt":"Portuguese","nl":"Dutch","ja":"Japanese","ko":"Korean"}
+TRANS_CACHE = {}
+SESSIONS = {}
 
 class TurnRequest(BaseModel):
     text: str
     source_lang: str
     target_lang: str
-    company_memory: str
+    company_memory: str = ""
     mode: str = "translate"
-
 class SummaryRequest(BaseModel):
     transcript: str
-    company_memory: str
+    company_memory: str = ""
+class ChatRequest(BaseModel):
+    messages: list
+    is_vision: bool = False
+    is_translation: bool = False
+    session_id: Optional[str] = None
+class TTSRequest(BaseModel):
+    text: str
+    lang: str = "ar"
+    voice: str = "woman"
+    session_id: Optional[str] = None
+class TranslateRequest(BaseModel):
+    text: str
+    source_lang: str = "ar"
+    target_lang: str = "en"
 
 @app.get("/")
-def read_root(): return {"status": "Call-Assist Backend is Running"}
+@app.get("/health")
+async def health():
+    return {"ok": True, "status": "Call-Assist Backend is Running", "groq_key": bool(os.getenv("GROQ_API_KEY")), "openrouter_key": bool(os.getenv("OPENROUTER_API_KEY"))}
+
+@app.get("/health/groq")
+async def health_groq():
+    if not os.getenv("GROQ_API_KEY"): return {"status":"missing"}
+    try:
+        c=AsyncOpenAI(base_url=GROQ_BASE, api_key=os.getenv("GROQ_API_KEY"), timeout=15)
+        await c.chat.completions.create(model=os.getenv("GROQ_MODEL","llama-3.3-70b-versatile"),messages=[{"role":"user","content":"Reply OK"}],max_tokens=5)
+        return {"status":"ok"}
+    except Exception as e: return {"status":"error","detail":str(e)[:250]}
 
 @app.get("/call_assist.html")
-def get_agent_app(): return FileResponse("call_assist.html")
-
+def get_agent_app():
+    if os.path.exists("call_assist.html"): return FileResponse("call_assist.html")
+    raise HTTPException(404,"Frontend file not found")
 @app.get("/admin.html")
-def get_admin_app(): return FileResponse("admin.html")
+def get_admin_app():
+    if os.path.exists("admin.html"): return FileResponse("admin.html")
+    raise HTTPException(404,"Admin file not found")
+
+async def translate_text(text: str, src: str, tgt: str) -> str:
+    text=(text or "").strip()
+    if not text: raise HTTPException(400,"النص فارغ")
+    if src == tgt: return text
+    key=hashlib.sha1(f"{src}:{tgt}:{text}".encode()).hexdigest()
+    if key in TRANS_CACHE: return TRANS_CACHE[key]
+    prompt=[{"role":"system","content":f"Translate from {LANG_NAMES.get(src,src)} to {LANG_NAMES.get(tgt,tgt)}. Return ONLY the translation, without explanation."},{"role":"user","content":text[:5000]}]
+    try:
+        response=await call_ai(prompt, temperature=0.0, max_tokens=1200)
+        translated=extract_text(response).strip().strip('"')
+        if not translated: raise RuntimeError("Empty translation")
+        TRANS_CACHE[key]=translated
+        if len(TRANS_CACHE)>500: TRANS_CACHE.pop(next(iter(TRANS_CACHE)))
+        return translated
+    except Exception as e:
+        log.exception("Translation failed")
+        raise HTTPException(502, f"تعذرت الترجمة: {str(e)[:180]}")
+
+@app.post("/translate")
+async def translate_endpoint(req: TranslateRequest):
+    src=(req.source_lang or "ar").lower(); tgt=(req.target_lang or "en").lower()
+    return {"translated":await translate_text(req.text,src,tgt),"source_lang":src,"target_lang":tgt}
+
+@app.post("/chat")
+async def chat_endpoint(req: ChatRequest):
+    if not req.messages: raise HTTPException(400,"messages فارغة")
+    messages=req.messages
+    try:
+        # الصور تحتاج نموذجاً متعدد الوسائط؛ لا نرسل image_url إلى نموذج نصي فقط.
+        provider="openrouter" if req.is_vision else None
+        if req.is_vision and not os.getenv("OPENROUTER_API_KEY"):
+            raise HTTPException(503,"ميزة الصور تحتاج OPENROUTER_API_KEY")
+        if req.session_id and not req.is_translation and req.session_id in SESSIONS:
+            ctx=SESSIONS[req.session_id][-10:]
+            messages=messages[:1]+ctx+messages[1:] if messages and messages[0].get("role")=="system" else ctx+messages
+        resp=await call_ai(messages, provider=provider, temperature=0.1 if req.is_translation else 0.6, max_tokens=1200)
+        reply=extract_text(resp)
+        if not reply: raise RuntimeError("AI returned empty response")
+        if req.session_id and not req.is_translation:
+            last=next((m.get("content","") for m in reversed(messages) if m.get("role")=="user"),"")
+            SESSIONS.setdefault(req.session_id,[]).extend([{"role":"user","content":last if isinstance(last,str) else "[media]"},{"role":"assistant","content":reply}])
+            SESSIONS[req.session_id]=SESSIONS[req.session_id][-16:]
+        return {"reply":reply}
+    except HTTPException: raise
+    except Exception as e:
+        log.exception("Chat failed")
+        raise HTTPException(502,f"فشل طلب الذكاء الاصطناعي: {str(e)[:200]}")
+
+@app.post("/tts")
+async def tts_endpoint(req: TTSRequest):
+    text=(req.text or "").strip()
+    if not text: raise HTTPException(400,"text فارغ")
+    voices={"ar":"ar-SA-ZariyahNeural","fr":"fr-FR-DeniseNeural","en":"en-US-JennyNeural","de":"de-DE-KatjaNeural","tr":"tr-TR-EmelNeural","it":"it-IT-ElsaNeural","es":"es-ES-ElviraNeural","pt":"pt-PT-RaquelNeural","zh":"zh-CN-XiaoxiaoNeural","ru":"ru-RU-SvetlanaNeural"}
+    voice=voices.get((req.lang or "ar").lower(),"en-US-JennyNeural")
+    try:
+        chunks=bytearray()
+        async for part in edge_tts.Communicate(text[:4000],voice).stream():
+            if part.get("type")=="audio": chunks.extend(part["data"])
+        if not chunks: raise RuntimeError("TTS returned empty audio")
+        return Response(bytes(chunks),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+    except Exception as e: raise HTTPException(502,f"TTS failed: {str(e)[:180]}")
+
+@app.post("/transcribe")
+async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0)):
+    name=(file.filename or "audio.webm").lower()
+    ctype=(file.content_type or "").lower()
+    video_exts=(".mp4",".mov",".m4v",".webm",".avi",".mkv")
+    is_video=ctype.startswith("video/") or name.endswith(video_exts)
+    audio_exts=(".webm",".wav",".mp3",".m4a",".ogg",".mpga",".mpeg",".flac")
+    if not is_video and not (ctype.startswith("audio/") or name.endswith(audio_exts) or ctype=="application/octet-stream"):
+        raise HTTPException(415,"نوع الملف غير مدعوم؛ أرسل ملفاً صوتياً أو فيديو.")
+    data=await file.read(25*1024*1024+1)
+    if len(data)>25*1024*1024: raise HTTPException(413,"حجم الملف يتجاوز 25MB")
+    if len(data)<1000: return {"original":"","translated":"","reason":"too_small"}
+    if not os.getenv("GROQ_API_KEY"): raise HTTPException(503,"GROQ_API_KEY غير مضبوط في Render")
+    source_path=None
+    audio_path=None
+    try:
+        suffix=os.path.splitext(name)[1] or (".mp4" if is_video else ".webm")
+        with tempfile.NamedTemporaryFile(delete=False,suffix=suffix) as tmp:
+            tmp.write(data); source_path=tmp.name
+        if is_video:
+            audio_path=source_path+".wav"
+            ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+            result=await asyncio.to_thread(subprocess.run,[ffmpeg,"-y","-i",source_path,"-vn","-ac","1","-ar","16000","-t","600","-f","wav",audio_path],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=90)
+            if result.returncode!=0 or not os.path.exists(audio_path) or os.path.getsize(audio_path)<1000:
+                detail=result.stderr.decode("utf-8","ignore")[-500:]
+                raise HTTPException(422,"تعذر استخراج الصوت من الفيديو. "+detail[-250:])
+        else:
+            audio_path=source_path
+        client=AsyncOpenAI(base_url=GROQ_BASE,api_key=os.getenv("GROQ_API_KEY"),timeout=120)
+        with open(audio_path,"rb") as audio:
+            args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
+            if language and language.lower() in LANG_NAMES: args["language"]=language.lower()
+            result=await client.audio.transcriptions.create(**args)
+        original=(getattr(result,"text","") or "").strip()
+        detected=(getattr(result,"language","") or language or "ar").lower()
+        aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","russian":"ru"}
+        src=aliases.get(detected,detected)
+        if not original: return {"original":"","translated":"","reason":"no_speech"}
+        target=(target_lang or "ar").lower()
+        translated=await translate_text(original,src,target) if target!=src else original
+        return {"original":original,"translated":translated,"source_lang":src,"reason":"ok","media_type":"video" if is_video else "audio"}
+    except HTTPException: raise
+    except subprocess.TimeoutExpired:
+        raise HTTPException(408,"استغرق استخراج الصوت من الفيديو وقتاً أطول من المسموح.")
+    except Exception as e:
+        log.exception("Transcription failed")
+        raise HTTPException(502,f"فشل تحويل الصوت إلى نص: {str(e)[:180]}")
+    finally:
+        for path in (audio_path,source_path):
+            if path and os.path.exists(path):
+                try: os.remove(path)
+                except OSError: pass
+
+class Rooms:
+    def __init__(self): self.rooms={}; self.lock=asyncio.Lock()
+    async def join(self,code,ws,name,lang,listen):
+        async with self.lock:
+            room=self.rooms.setdefault(code,{"users":{},"history":[]})
+            room["users"][ws]={"name":name,"lang":lang,"listen_lang":listen or lang}
+            return list(room["users"].values())
+    async def users(self,code):
+        async with self.lock: return dict(self.rooms.get(code,{}).get("users",{}))
+    async def leave(self,code,ws):
+        async with self.lock:
+            room=self.rooms.get(code)
+            if room and ws in room["users"]:
+                del room["users"][ws]
+                if not room["users"]: self.rooms.pop(code,None)
+    async def broadcast(self,code,msg,exclude=None):
+        for peer in (await self.users(code)):
+            if peer is not exclude:
+                try: await peer.send_json(msg)
+                except Exception: pass
+rooms=Rooms()
+
+@app.websocket("/ws/{room_code}")
+async def websocket_endpoint(ws: WebSocket,room_code: str):
+    code=room_code.upper().strip(); await ws.accept(); joined=False; name="User"
+    try:
+        first=await asyncio.wait_for(ws.receive_json(),timeout=20)
+        if first.get("type")!="join": await ws.close(); return
+        name=(first.get("name") or "User")[:30]; lang=first.get("lang","ar"); listen=first.get("listen_lang",lang)
+        users=await rooms.join(code,ws,name,lang,listen); joined=True
+        await ws.send_json({"type":"joined","users":[{"name":u["name"],"lang":u["listen_lang"]} for u in users]})
+        await rooms.broadcast(code,{"type":"user_joined","name":name},exclude=ws)
+        while True:
+            msg=await ws.receive_json(); typ=msg.get("type")
+            if typ=="ping": await ws.send_json({"type":"pong"})
+            elif typ=="change_lang":
+                lang=msg.get("lang",lang)
+                listen=msg.get("listen_lang",listen or lang)
+                async with rooms.lock:
+                    if code in rooms.rooms and ws in rooms.rooms[code]["users"]:
+                        rooms.rooms[code]["users"][ws]["lang"]=lang
+                        rooms.rooms[code]["users"][ws]["listen_lang"]=listen
+            elif typ in ("rtc-offer","rtc-answer","rtc-ice"):
+                await rooms.broadcast(code,msg,exclude=ws)
+            elif typ=="message":
+                text=(msg.get("text") or "").strip()[:3000]
+                if not text: continue
+                users=await rooms.users(code)
+                for peer,u in users.items():
+                    target=u.get("listen_lang",u.get("lang","en"))
+                    source=lang
+                    translated=await translate_text(text,source,target) if target!=source else text
+                    try: await peer.send_json({"type":"translated","from_name":name,"from_lang":source,"original":text,"translated":translated,"target_lang":target,"is_mine":peer is ws})
+                    except Exception: pass
+    except (WebSocketDisconnect,asyncio.TimeoutError): pass
+    finally:
+        if joined:
+            await rooms.leave(code,ws)
+            await rooms.broadcast(code,{"type":"user_left","name":name})
 
 @app.post("/ai/process_turn")
 async def process_turn(req: TurnRequest):
-    # برومبت ذكي يطلب الترجمة، تحليل المشاعر، واقتراح رد (Coach Card) في نفس الوقت بصيغة JSON
-    sys_prompt = f"""You are an elite, empathetic customer support AI. 
-Company Memory: {req.company_memory if req.company_memory else "No specific rules."}
-
-Your tasks based on the customer's message:
-1. Translate the message from {req.source_lang} to {req.target_lang}.
-2. Analyze customer sentiment (choose ONE: "happy", "neutral", "angry").
-3. Suggest a short coaching tip for the human agent in Arabic (max 15 words) to handle this situation.
-
-You MUST respond ONLY with a valid JSON object matching this schema:
-{{
-  "translation": "Translated text here strictly in {req.target_lang}",
-  "sentiment": "happy|neutral|angry",
-  "coach_tip": "نصيحة للوكيل بالعربية"
-}}"""
-
+    prompt=f'Translate from {req.source_lang} to {req.target_lang}. Also classify sentiment as happy, neutral, or angry and give a short Arabic coaching tip. Return JSON with translation, sentiment, coach_tip. Company context: {req.company_memory}'
     try:
-        resp = await call_ai(
-            [{"role":"system","content":sys_prompt}, {"role":"user","content":req.text}],
-            temperature=0.1, max_tokens=500, json_mode=True
-        )
-        raw_text = extract_text(resp)
-        data = json.loads(raw_text)
-        return {
-            "translation": data.get("translation", ""),
-            "sentiment": data.get("sentiment", "neutral"),
-            "coach_tip": data.get("coach_tip", ""),
-            "provider": resp.get("_provider")
-        }
-    except Exception as e:
-        return {"translation": "Error", "sentiment": "neutral", "coach_tip": "Server Error", "error": str(e)}
-
+        resp=await call_ai([{"role":"system","content":prompt},{"role":"user","content":req.text}],temperature=0.1,max_tokens=500,json_mode=True)
+        data=json.loads(extract_text(resp))
+        return {"translation":data.get("translation",""),"sentiment":data.get("sentiment","neutral"),"coach_tip":data.get("coach_tip",""),"provider":resp.get("_provider")}
+    except Exception as e: raise HTTPException(502,str(e)[:200])
 @app.post("/ai/summary")
 async def generate_summary(req: SummaryRequest):
-    sys_prompt = f"""You are an AI call center supervisor. Summarize this call transcript.
-Company Memory context: {req.company_memory}
-
-Respond ONLY with a valid JSON object:
-{{
-  "summary": "Brief 2-sentence summary of the call.",
-  "action_items": ["Action 1", "Action 2"],
-  "resolution": "Resolved|Pending|Escalated"
-}}"""
-    try:
-        resp = await call_ai(
-            [{"role":"system","content":sys_prompt}, {"role":"user","content":req.transcript}],
-            temperature=0.1, max_tokens=300, json_mode=True
-        )
-        return json.loads(extract_text(resp))
-    except Exception as e:
-        return {"summary": "Failed to generate summary.", "action_items": [], "resolution": "Unknown"}
+    prompt=f'Summarize this call. Context: {req.company_memory}. Return JSON: summary, action_items array, resolution (Resolved/Pending/Escalated).'
+    try: return json.loads(extract_text(await call_ai([{"role":"system","content":prompt},{"role":"user","content":req.transcript}],temperature=0.1,max_tokens=400,json_mode=True)))
+    except Exception as e: raise HTTPException(502,str(e)[:200])
