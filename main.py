@@ -150,7 +150,7 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         if is_video:
             audio_path=source_path+".wav"
             ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
-            result=subprocess.run([ffmpeg,"-y","-i",source_path,"-vn","-ac","1","-ar","16000","-t","600","-f","wav",audio_path],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=90)
+            result=await asyncio.to_thread(subprocess.run,[ffmpeg,"-y","-i",source_path,"-vn","-ac","1","-ar","16000","-t","600","-f","wav",audio_path],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=90)
             if result.returncode!=0 or not os.path.exists(audio_path) or os.path.getsize(audio_path)<1000:
                 detail=result.stderr.decode("utf-8","ignore")[-500:]
                 raise HTTPException(422,"تعذر استخراج الصوت من الفيديو. "+detail[-250:])
