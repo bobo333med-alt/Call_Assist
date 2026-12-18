@@ -949,8 +949,8 @@ videoUpload.addEventListener('change', async (e) => {
   formData.append('duration_ms', '10000');
   try {
     const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-    if (!res.ok) throw new Error('Server error');
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
     if (data.original) addMsg(data.original, 'user-b', 'AUTO');
     if (data.translated && data.translated !== data.original) addMsg(data.translated, 'bot', targetLang);
     setStatus('✅ تمت الترجمة بنجاح!');
@@ -1013,6 +1013,7 @@ let friendsCache = [], requestsCache = [], currentInvite = null, lastFriendsErro
 let chatsByFriend = {}, chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
 let chatTranslationEnabled = false;
 let chatVoiceSendBusy = false;
+let chatVoiceQueue = Promise.resolve();
 let chatContinuousStream = null;
 let chatContinuousRecorder = null;
 let chatContinuousChunks = [];
@@ -1319,26 +1320,31 @@ function startChatContinuousSegment() {
   recorder.start();
   window._chatContinuousMaxTimer = setTimeout(() => { if (chatTranslationEnabled && chatContinuousRecorder === recorder && recorder.state === 'recording') sendChatContinuousSegment(); }, 120000);
 }
-async function processChatVoiceSegment(blob) {
-  if (chatVoiceSendBusy) { $('chStatus').textContent = '⏳ انتظر انتهاء ترجمة المقطع السابق.'; return; }
-  if (!blob || blob.size < 1200) { $('chStatus').textContent = 'لم يتم التقاط كلام واضح بعد.'; return; }
-  chatVoiceSendBusy = true; $('chStatus').textContent = '⏳ جارٍ تحويل كلامك وترجمته...';
-  try {
-    const formData = new FormData();
-    const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-    formData.append('file', blob, 'friend-voice.' + ext);
-    formData.append('target_lang', $('chLang').value || 'en');
-    formData.append('language', '');
-    formData.append('duration_ms', '10000');
-    const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
-    const original = (data.original || '').trim(); const translated = (data.translated || '').trim();
-    if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
-    if (!translated || translated === original) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
-    await sendChatMessage(original, translated, 'voice');
-  } catch (e) { $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e); }
-  finally { chatVoiceSendBusy = false; }
+function processChatVoiceSegment(blob) {
+  if (!blob || blob.size < 1200) { $('chStatus').textContent = 'لم يتم التقاط كلام واضح بعد.'; return Promise.resolve(); }
+  chatVoiceQueue = chatVoiceQueue.then(async () => {
+    chatVoiceSendBusy = true;
+    if ($('chStatus')) $('chStatus').textContent = '⏳ جارٍ تحويل وترجمة المقطع...';
+    try {
+      const formData = new FormData();
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+      formData.append('file', blob, 'friend-voice.' + ext);
+      formData.append('target_lang', $('chLang').value || 'en');
+      formData.append('language', '');
+      formData.append('duration_ms', '10000');
+      const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
+      const original = (data.original || '').trim();
+      const translated = (data.translated || '').trim();
+      if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
+      if (!translated || translated === original) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
+      await sendChatMessage(original, translated, 'voice');
+    } catch (e) {
+      $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e);
+    } finally { chatVoiceSendBusy = false; }
+  });
+  return chatVoiceQueue;
 }
 function sendChatContinuousSegment() {
   if (!chatTranslationEnabled || !chatContinuousRecorder || chatContinuousRecorder.state !== 'recording') return;
