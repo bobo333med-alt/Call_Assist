@@ -93,7 +93,7 @@ def extract_text(resp):
                     parts.append(item)
                 elif isinstance(item, dict) and item.get("type") in ("text", "output_text"):
                     parts.append(str(item.get("text", "")))
-            return "\\n".join(part for part in parts if part).strip()
+            return "\n".join(part for part in parts if part).strip()
         return str(content or "").strip()
     except (KeyError, IndexError, TypeError, AttributeError):
         return ""
