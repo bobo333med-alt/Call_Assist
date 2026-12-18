@@ -43,17 +43,29 @@ async def _groq(messages, model=None, **kw):
 async def _openrouter(messages, model=None, **kw):
     key = _env("OPENROUTER_API_KEY")
     if not key: raise RuntimeError("OPENROUTER_API_KEY missing")
+    has_image = any(
+        isinstance(m.get("content"), list) and any(
+            isinstance(part, dict) and part.get("type") in ("image_url", "image")
+            for part in m.get("content", [])
+        ) for m in messages if isinstance(m, dict)
+    )
+    selected_model = model or (
+        _env("OPENROUTER_VISION_MODEL", "qwen/qwen2.5-vl-72b-instruct")
+        if has_image else _env("OPENROUTER_MODEL", "qwen/qwen-2.5-72b-instruct")
+    )
+    payload = {
+        "model": selected_model,
+        "messages": messages,
+        "temperature": kw.get("temperature", 0.1),
+        "max_tokens": kw.get("max_tokens", 1000),
+    }
+    if kw.get("json_mode"):
+        payload["response_format"] = {"type": "json_object"}
     data = await _post(OR_URL, {
         "Authorization": f"Bearer {key}",
         "HTTP-Referer": _env("APP_REFERER", "https://call-assist.app"),
         "X-Title": "Call-Assist",
-    }, {
-        "model": model or _env("OPENROUTER_MODEL", "qwen/qwen-2.5-72b-instruct"),
-        "messages": messages,
-        "temperature": kw.get("temperature", 0.1),
-        "max_tokens": kw.get("max_tokens", 1000),
-        "response_format": {"type": "json_object"} if kw.get("json_mode") else None
-    })
+    }, payload)
     data["_provider"] = "openrouter"
     return data
 
