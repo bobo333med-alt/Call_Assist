@@ -82,5 +82,18 @@ async def call_ai(messages, provider: Literal["auto","groq","openrouter"] = None
         return await _openrouter(messages, **kw)
 
 def extract_text(resp):
-    try: return (resp["choices"][0]["message"]["content"] or "").strip()
-    except: return "{}"
+    try:
+        content = resp["choices"][0]["message"].get("content", "")
+        if isinstance(content, str):
+            return content.strip()
+        if isinstance(content, list):
+            parts = []
+            for item in content:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, dict) and item.get("type") in ("text", "output_text"):
+                    parts.append(str(item.get("text", "")))
+            return "\\n".join(part for part in parts if part).strip()
+        return str(content or "").strip()
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return ""
