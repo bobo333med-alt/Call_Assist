@@ -30,13 +30,15 @@ async def _post(url: str, headers: dict, payload: dict) -> dict:
 async def _groq(messages, model=None, **kw):
     key = _env("GROQ_API_KEY")
     if not key: raise RuntimeError("GROQ_API_KEY missing")
-    data = await _post(GROQ_URL, {"Authorization": f"Bearer {key}"}, {
+    payload = {
         "model": model or _env("GROQ_MODEL", "llama-3.3-70b-versatile"),
         "messages": messages,
         "temperature": kw.get("temperature", 0.1),
         "max_tokens": kw.get("max_tokens", 1000),
-        "response_format": {"type": "json_object"} if kw.get("json_mode") else None
-    })
+    }
+    if kw.get("json_mode"):
+        payload["response_format"] = {"type": "json_object"}
+    data = await _post(GROQ_URL, {"Authorization": f"Bearer {key}"}, payload)
     data["_provider"] = "groq"
     return data
 
