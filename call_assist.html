@@ -1018,6 +1018,7 @@ let chatContinuousStream = null;
 let chatContinuousRecorder = null;
 let chatContinuousChunks = [];
 let chatContinuousSendRequested = false;
+let chatContinuousSegmentStartedAt = 0;
 let seenIncomingVoiceIds = new Set();
 let chatSnapshotInitialized = false;
 const CHAT_FILE_MAX_BYTES = 50 * 1024 * 1024;
@@ -1311,16 +1312,17 @@ function startChatContinuousSegment() {
   recorder.onstop = () => {
     const chunks = chatContinuousChunks.slice();
     const shouldSend = chatContinuousSendRequested;
+    const durationMs = chatContinuousSegmentStartedAt ? Date.now() - chatContinuousSegmentStartedAt : 0;
     const type = recorder.mimeType || mimeType;
     chatContinuousRecorder = null; chatContinuousChunks = []; chatContinuousSendRequested = false;
-    if (window._chatContinuousMaxTimer) { clearTimeout(window._chatContinuousMaxTimer); window._chatContinuousMaxTimer = null; }
     if (chatTranslationEnabled && chatContinuousStream && chatContinuousStream.active) startChatContinuousSegment();
-    if (shouldSend && chunks.length) processChatVoiceSegment(new Blob(chunks, { type }));
+    if (shouldSend && chunks.length) processChatVoiceSegment(new Blob(chunks, { type }), durationMs);
   };
-  recorder.start();
-  window._chatContinuousMaxTimer = setTimeout(() => { if (chatTranslationEnabled && chatContinuousRecorder === recorder && recorder.state === 'recording') sendChatContinuousSegment(); }, 120000);
+  chatContinuousSegmentStartedAt = Date.now();
+  // لا نرسل المقطع تلقائياً بعد مدة ثابتة؛ المستخدم يحدد نهايته بزر الإرسال.
+  recorder.start(1000);
 }
-function processChatVoiceSegment(blob) {
+function processChatVoiceSegment(blob, durationMs = 0) {
   if (!blob || blob.size < 1200) { $('chStatus').textContent = 'لم يتم التقاط كلام واضح بعد.'; return Promise.resolve(); }
   chatVoiceQueue = chatVoiceQueue.then(async () => {
     chatVoiceSendBusy = true;
@@ -1331,7 +1333,7 @@ function processChatVoiceSegment(blob) {
       formData.append('file', blob, 'friend-voice.' + ext);
       formData.append('target_lang', $('chLang').value || 'en');
       formData.append('language', '');
-      formData.append('duration_ms', '10000');
+      formData.append('duration_ms', String(Math.max(0, durationMs)));
       const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
