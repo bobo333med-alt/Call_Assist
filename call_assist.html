@@ -889,7 +889,7 @@ async function ask(text, sourceLang, targetLang, speaker) {
   let userContent = finalText;
   if (attachedImageBase64) {
     userContent = [
-      { type: "text", text: finalText || "Analyze this image." },
+      { type: "text", text: finalText || `Read all visible text in this image and translate it into ${langNameFor(targetLang)}. Preserve the original line order. If there is no readable text, briefly describe the image in ${langNameFor(targetLang)}.` },
       { type: "image_url", image_url: { url: attachedImageBase64 } }
     ];
   }
