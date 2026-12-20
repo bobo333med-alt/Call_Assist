@@ -190,8 +190,6 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 #mediaBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); color: #ffffff; order: 2; font-size: 24px; width: 38px; height: 38px; padding-bottom: 2px; font-weight: normal; }
 #sendBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); order: 4; color: #fff; }
 #sendBtn svg { width: 20px; height: 20px; fill: white; transform: translateX(-2px) translateY(2px); }
-#stopAudioBtn { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; outline: none; }
-#stopAudioBtn svg { fill: #2d3748; width: 14px; height: 14px; }
 #status { text-align: center; font-size: 13px; color: #00f0ff; margin-top: 6px; min-height: 18px; font-weight: bold; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
 
 .extra-controls { display: flex; gap: 8px; margin-bottom: 10px; justify-content: center; flex-wrap: wrap; width: 100%; padding: 0 5px; align-items: center; }
@@ -454,20 +452,19 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
 
 <div class="chat-container" id="chatContainer" style="display:none;">
   <div id="chat"></div>
+  <div id="imagePreviewContainer">
+    <img id="imagePreview" src="" alt="Preview">
+    <button id="cancelImageBtn">✕</button>
+  </div>
   <button id="clearBtn" title="Clear Chat"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
 </div>
 
-<div id="imagePreviewContainer">
-  <img id="imagePreview" src="" alt="Preview">
-  <button id="cancelImageBtn">✕</button>
-</div>
 
 <div class="row" id="inputRow" style="display:none;">
   <button class="btn" id="musicBtn" title="Music">🎵</button>
   <button class="btn" id="mediaBtn" title="Media">+</button>
   <div style="flex: 1; position: relative; display: flex; align-items: center; order: 3;">
-    <input type="text" id="textInput" placeholder="Type..." style="width: 100%; order: 0;" />
-    <button id="stopAudioBtn" title="Stop Audio"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+    <input type="text" id="textInput" placeholder="Type..." dir="auto" style="width: 100%; order: 0; text-align: start;" />
   </div>
   <button class="btn" id="sendBtn" title="Send"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
 </div>
@@ -585,7 +582,7 @@ function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cor
 wakeServer();
 
 const $ = id => document.getElementById(id);
-const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn'), stopAudioBtn = $('stopAudioBtn');
+const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn');
 const micA = $('micA'), micB = $('micB');
 const langA = $('langA'), langB = $('langB');
 const clearBtn = $('clearBtn'), statusEl = $('status');
@@ -611,7 +608,7 @@ $('btnLogout').addEventListener('click', logoutUser);
 let appMode = 'none';
 let chatHistory = [], isSending = false, isCompressing = false;
 let isTranslatorMode = false;
-let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
+let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false, currentSpeechText = "";
 let myLang = 'ar'; // Speaking language
 let myListenLang = 'ar'; // Listening language
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
@@ -708,7 +705,8 @@ function addMsg(text, className, lang, imageBase64 = null) {
     div.addEventListener('click', () => {
       if (isSending || appMode !== 'local') return;
       div.style.opacity = '0.5'; setTimeout(() => div.style.opacity = '1', 200);
-      if (isTranslatorMode) speak(text, lang || langA.value);
+      if (isBotTalking && currentSpeechText === cleanTextForTTS(text)) stopAudio();
+      else speak(text, lang || langA.value);
     });
   }
   chatEl.appendChild(div);
@@ -768,7 +766,6 @@ backBtn.addEventListener('click', async () => {
 avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
 closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
 clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; chatHistory = []; stopAudio(); addMsg('Chat cleared.', 'bot'); });
-stopAudioBtn.addEventListener('click', () => { stopAudio(); if (localRecorder && localRecorder.state === 'recording') localRecorder.stop(); });
 
 // ==========================================
 // FACE-TO-FACE
@@ -868,7 +865,11 @@ micB.addEventListener('click', () => toggleLocalMic('B'));
 
 sendBtn.addEventListener('click', () => {
   const t = inputEl.value.trim();
-  if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
+  if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value, attachedImageBase64); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; inputEl.dir = 'auto'; }
+});
+inputEl.addEventListener('input', () => {
+  const firstStrong = inputEl.value.match(/[\u0590-\u08FF]|[A-Za-z\u00C0-\u024F]/);
+  inputEl.dir = firstStrong && /[\u0590-\u08FF]/.test(firstStrong[0]) ? 'rtl' : 'ltr';
 });
 inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
 
@@ -1534,6 +1535,7 @@ async function speak(text, lang) {
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
   const myId = ++currentSpeechId;
+  currentSpeechText = cleaned;
   isBotTalking = true; setAvatarState(true);
   try {
     const voice = voiceSelect ? voiceSelect.value : 'woman';
@@ -1563,6 +1565,7 @@ async function speak(text, lang) {
 }
 function stopAudio() {
   currentSpeechId++;
+  currentSpeechText = "";
   if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
   isBotTalking = false; setAvatarState(false);
