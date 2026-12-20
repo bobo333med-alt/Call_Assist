@@ -38,9 +38,14 @@ body {
 
 #authOverlay {
   position: fixed; inset: 0; background: transparent; display: flex;
-  flex-direction: column; align-items: center; justify-content: center;
-  z-index: 9999999; padding: 20px; overflow-y: auto;
+  flex-direction: column; align-items: center; justify-content: flex-start;
+  z-index: 9999999; padding: max(76px, env(safe-area-inset-top) + 56px) 16px max(24px, env(safe-area-inset-bottom)); overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
+#authOverlay .auth-box { flex: 0 0 auto; margin: 0 auto; width: min(100%, 430px); }
+#authOverlay .auth-input, #authOverlay .auth-btn, #authOverlay .social-btn { min-width: 0; }
+#authOverlay .auth-lang-switch { position: fixed; top: max(12px, env(safe-area-inset-top)); inset-inline-end: 14px; z-index: 2; }
+@media(max-height:700px){ #authOverlay{padding-top:68px;padding-bottom:18px} #authOverlay .auth-box{padding:20px 16px} #authOverlay .auth-box h2{margin-bottom:12px} #authOverlay .divider{margin:12px 0} }
 .auth-lang-switch {
   position: absolute; top: 20px; right: 20px; display: flex; gap: 8px;
   background: var(--glass-bg); padding: 5px; border-radius: 12px;
@@ -334,10 +339,10 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
 
 <div class="overlay" id="landingOverlay" style="display:none;">
   <h1>🌐 Chat-Core</h1>
-  <p style="color:rgba(255,255,255,0.6); font-size:14px; margin-bottom:15px;">اختر وضع التشغيل</p>
-  <button class="mode-btn" id="btnLocal"><span>🌐 Face-to-Face</span></button>
+  <p id="landingSubtitle" style="color:rgba(255,255,255,0.6); font-size:14px; margin-bottom:15px;">اختر وضع التشغيل</p>
+  <button class="mode-btn" id="btnLocal"><span id="btnLocalLabel">🌐 Face-to-Face</span></button>
   <button class="mode-btn" id="btnFriends"><span>👥 <span id="btnFriendsLabel">الأصدقاء</span></span><span id="friendsBadge" style="display:none; position:absolute; top:-6px; right:-6px; min-width:24px; height:24px; border-radius:12px; background:#ef4444; font-size:12px; line-height:24px; text-align:center; padding:0 6px; box-shadow:0 0 10px rgba(239,68,68,0.5);">0</span></button>
-  <button class="mode-btn" id="btnLogout"><span>🚪 تسجيل الخروج</span></button>
+  <button class="mode-btn" id="btnLogout"><span id="btnLogoutLabel">🚪 تسجيل الخروج</span></button>
 </div>
 
 <div class="overlay" id="friendsOverlay" style="display:none;">
@@ -499,7 +504,8 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const firebaseStorage = firebase.storage();
 
-let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
+let isLoginMode = true, currentUser = null, currentAuthLang = (localStorage.getItem('authLang') || 'ar');
+if (!['ar','fr','en'].includes(currentAuthLang)) currentAuthLang = 'ar';
 
 const AUTH_TRANS = {
   'ar': { loginTitle: 'تسجيل الدخول', registerTitle: 'إنشاء حساب جديد', email: 'البريد الإلكتروني', pass: 'كلمة المرور', btnLogin: 'دخول', btnRegister: 'تسجيل', toggleToReg: 'إنشاء حساب جديد', toggleToLogin: 'لديك حساب بالفعل؟ سجل دخولك', or: 'أو', google: 'تسجيل الدخول بواسطة Google', github: 'تسجيل الدخول بواسطة GitHub', twitter: 'تسجيل الدخول بواسطة X' },
@@ -525,9 +531,28 @@ function changeAuthLang(lang) {
   document.getElementById('btnAuthGoogle').textContent = '🌐 ' + t.google;
   document.getElementById('btnAuthGithub').textContent = '🐙 ' + t.github;
   document.getElementById('btnAuthTwitter').textContent = '🐦 ' + t.twitter;
+  const landing = {
+    ar: { subtitle: 'اختر وضع التشغيل', face: '🌐 Face-to-Face', logout: '🚪 تسجيل الخروج' },
+    fr: { subtitle: 'Choisissez un mode', face: '🌐 Face-à-Face', logout: '🚪 Déconnexion' },
+    en: { subtitle: 'Choose a mode', face: '🌐 Face-to-Face', logout: '🚪 Log out' }
+  }[lang];
+  const sub = document.getElementById('landingSubtitle'); if (sub) sub.textContent = landing.subtitle;
+  const face = document.getElementById('btnLocalLabel'); if (face) face.textContent = landing.face;
+  const logout = document.getElementById('btnLogoutLabel'); if (logout) logout.textContent = landing.logout;
+  document.getElementById('authOverlay').style.direction = lang === 'ar' ? 'rtl' : 'ltr';
 }
 function toggleAuthMode() { isLoginMode = !isLoginMode; changeAuthLang(currentAuthLang); document.getElementById('authError').textContent = ''; }
-function showAuthError(msg) { document.getElementById('authError').textContent = msg; }
+function showAuthError(msg) {
+  const code = String(msg || '');
+  if (code.includes('unauthorized-domain')) {
+    const messages = {
+      ar: 'هذا النطاق غير مضاف إلى النطاقات المسموح بها في Firebase. أضف call-assist-ibj6.onrender.com من إعدادات Authentication.',
+      fr: 'Ce domaine doit être autorisé dans Firebase Authentication. Ajoutez call-assist-ibj6.onrender.com aux domaines autorisés.',
+      en: 'This domain is not authorized in Firebase Authentication. Add call-assist-ibj6.onrender.com to Authorized domains.'
+    };
+    document.getElementById('authError').textContent = messages[currentAuthLang];
+  } else document.getElementById('authError').textContent = code;
+}
 function handleEmailAuth() {
   const email = document.getElementById('authEmail').value;
   const password = document.getElementById('authPassword').value;
@@ -541,6 +566,7 @@ function loginWithGithub() { const p = new firebase.auth.GithubAuthProvider(); a
 function loginWithTwitter() { const p = new firebase.auth.TwitterAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
 function logoutUser() { auth.signOut().then(() => { window.location.reload(); }); }
 auth.getRedirectResult().then((r) => { if (r.credential) console.log("redirect ok"); }).catch((e) => showAuthError(e.message));
+changeAuthLang(currentAuthLang);
 auth.onAuthStateChanged(user => {
   const authOverlay = document.getElementById('authOverlay');
   const landingOverlay = document.getElementById('landingOverlay');
