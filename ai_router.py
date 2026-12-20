@@ -72,6 +72,17 @@ async def _openrouter(messages, model=None, **kw):
     return data
 
 async def call_ai(messages, provider: Literal["auto","groq","openrouter"] = None, **kw):
+    # Vision payloads contain list-based content blocks; Groq text chat rejects them.
+    # Route every image request directly to the vision-capable OpenRouter model.
+    has_image = any(
+        isinstance(m, dict) and isinstance(m.get("content"), list) and any(
+            isinstance(part, dict) and part.get("type") in ("image_url", "image")
+            for part in m.get("content", [])
+        )
+        for m in messages
+    )
+    if has_image:
+        return await _openrouter(messages, **kw)
     provider = (provider or _env("AI_PROVIDER", "auto")).lower()
     if provider == "groq": return await _groq(messages, **kw)
     if provider == "openrouter": return await _openrouter(messages, **kw)
