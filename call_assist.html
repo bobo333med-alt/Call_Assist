@@ -1493,8 +1493,8 @@ if ($('chFileInput')) $('chFileInput').addEventListener('change', e => { uploadC
 if ($('chInput')) {
   $('chInput').addEventListener('input', () => {
     const value = $('chInput').value || '';
-    const firstStrong = value.match(/[\\u0590-\\u08FF]|[A-Za-z]/);
-    $('chInput').dir = firstStrong && /[\\u0590-\\u08FF]/.test(firstStrong[0]) ? 'rtl' : 'ltr';
+    const firstStrong = value.match(/[؀-ࣿ]|[A-Za-z]/);
+    $('chInput').dir = firstStrong && /[؀-ࣿ]/.test(firstStrong[0]) ? 'rtl' : 'ltr';
     $('chInput').style.textAlign = $('chInput').dir === 'rtl' ? 'right' : 'left';
   });
   $('chInput').addEventListener('keydown', e => {
