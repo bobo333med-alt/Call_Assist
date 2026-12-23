@@ -2,9 +2,9 @@ name: Validate Call-Assist
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "fix/**", "integration/**"]
   push:
-    branches: [main, "fix/**"]
+    branches: [main, "fix/**", "integration/**"]
 
 jobs:
   syntax:
@@ -18,6 +18,10 @@ jobs:
           python-version: "3.11"
       - name: Check Python syntax
         run: python -m compileall -q .
+      - name: Install Luna bridge test dependencies
+        run: python -m pip install fastapi httpx 'PyJWT[crypto]>=2.10,<3' 'websockets>=14.0,<16'
+      - name: Test Firebase token verification
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
