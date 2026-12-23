@@ -8,11 +8,13 @@ from openai import AsyncOpenAI
 import edge_tts
 import imageio_ffmpeg
 from ai_router import call_ai, extract_text
+from luna_realtime import router as luna_realtime_router
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("call-assist")
 app = FastAPI(title="Call-Assist API", version="2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.include_router(luna_realtime_router)
 
 @app.middleware("http")
 async def transcribe_ingress_diagnostics(request, call_next):
