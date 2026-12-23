@@ -1,0 +1,35 @@
+name: TTS retry test for Norwegian and Thai
+
+on:
+  push:
+    branches: ["test/tts-no-th-smoke"]
+
+jobs:
+  tts-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retest corrected voices
+        run: |
+          python - <<'PY'
+          import time, requests, sys
+          url = "https://call-assist-ibj6.onrender.com/tts"
+          failures = []
+          for lang in ["no", "th"]:
+              ok = False
+              for attempt in range(1, 4):
+                  try:
+                      r = requests.post(url, json={"text":"This is a short speech test.","lang":lang}, timeout=35)
+                      print(f"{lang} attempt {attempt}: HTTP {r.status_code}, {r.headers.get('content-type')}, {len(r.content)} bytes")
+                      if r.status_code == 200 and "audio" in r.headers.get("content-type","") and len(r.content) > 1000:
+                          ok = True
+                          break
+                  except Exception as e:
+                      print(f"{lang} attempt {attempt}: {e}")
+                  time.sleep(4)
+              if not ok:
+                  failures.append(lang)
+          print(f"Passed: {2-len(failures)}/2")
+          if failures:
+              print("Failed:", ", ".join(failures))
+              sys.exit(1)
+          PY
