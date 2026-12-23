@@ -637,8 +637,9 @@ let appMode = 'none';
 let chatHistory = [], isSending = false, isCompressing = false;
 let isTranslatorMode = false;
 let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false, currentSpeechText = "";
-let myLang = 'ar'; // Speaking language
-let myListenLang = 'ar'; // Listening language
+let myLang = 'ar'; // Account / call speaking language
+let myListenLang = 'ar'; // Face-to-Face call listening language
+let chatSourceLang = 'ar'; // Messenger language snapshot
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
 
 let localRecorder = null;
@@ -1227,9 +1228,10 @@ function populateChLang() {
 async function openChat(friend) {
   if (!db || !currentUser || !friend) return;
   chatOpenWith = friend; chatMsgsCache = []; seenIncomingVoiceIds = new Set(); chatSnapshotInitialized = false; setChatTranslationEnabled(false); populateChLang();
+  chatSourceLang = myLang || 'ar';
   $('chName').textContent = friend.name || '?';
   
-  if (myLangSel) myLangSel.value = myLang;
+  if (myLangSel) myLangSel.value = chatSourceLang;
 
   try {
     const friendDoc = await db.collection('users').doc(friend.uid).get();
@@ -1289,7 +1291,10 @@ function renderChatMsgs() {
       if (m.type === 'voice' && !mine && m.translated && !seenIncomingVoiceIds.has(m.id)) {
         seenIncomingVoiceIds.add(m.id);
         // النطق للرسائل الصوتية المترجمة فقط؛ لا نرسل ولا نشغّل التسجيل الأصلي.
-        setTimeout(() => { if (chatOpenWith && currentUser) speakMessenger(m.translated, m.targetLang || myLang); }, 80);
+        const playbackChatUid = chatOpenWith && chatOpenWith.uid;
+        setTimeout(() => {
+          if (chatOpenWith && currentUser && chatOpenWith.uid === playbackChatUid) speakMessenger(m.translated, m.targetLang || chatSourceLang);
+        }, 80);
       }
     }
     box.appendChild(div);
@@ -1374,7 +1379,7 @@ function processChatVoiceSegment(blob, durationMs = 0) {
   if (!blob || blob.size < 1000) { $('chStatus').textContent = '⚠️ المقطع قصير أو صامت جداً. تحدث لمدة ثانية على الأقل ثم أعد الإرسال.'; return Promise.resolve(); }
   // ثبّت وجهة الإرسال واللغة عند ضغط زر الإرسال، حتى لا تنتقل رسالة متأخرة إلى محادثة أخرى.
   const friendSnapshot = chatOpenWith ? { uid: chatOpenWith.uid } : null;
-  const senderSnapshot = currentUser ? { uid: currentUser.uid, name: myDisplayName(), lang: myLang } : null;
+  const senderSnapshot = currentUser ? { uid: currentUser.uid, name: myDisplayName(), lang: chatSourceLang } : null;
   const targetLangSnapshot = $('chLang').value || 'en';
   if (!friendSnapshot || !senderSnapshot) { $('chStatus').textContent = '⚠️ افتح محادثة صديق قبل إرسال المقطع.'; return Promise.resolve(); }
   chatVoiceQueue = chatVoiceQueue.then(async () => {
@@ -1412,7 +1417,7 @@ function sendChatContinuousSegment() {
 async function translateFriendText(text, targetLang) {
   const response = await fetch(BASE_SERVER_URL + '/translate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, source_lang: myLang || 'ar', target_lang: targetLang || 'en' })
+    body: JSON.stringify({ text, source_lang: chatSourceLang || 'ar', target_lang: targetLang || 'en' })
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.translated) throw new Error(data.detail || 'تعذرت الترجمة');
@@ -1425,7 +1430,7 @@ async function sendChatMessage(overrideText = null, overrideTranslated = null, m
   $('chStatus').textContent = '⏳ جاري الإرسال...';
   const targetLang = $('chLang').value || 'en';
   let translated = overrideTranslated || '';
-  if (chatTranslationEnabled && !translated && targetLang !== myLang) {
+  if (chatTranslationEnabled && !translated && targetLang !== chatSourceLang) {
     try { translated = await translateFriendText(text, targetLang); }
     catch (e) { $('chStatus').textContent = '⚠️ فشلت الترجمة ولم يُرسل الصوت: ' + e.message; return; }
   }
@@ -1435,7 +1440,7 @@ async function sendChatMessage(overrideText = null, overrideTranslated = null, m
     const now = Date.now();
     await db.collection('chats').doc(chatId).collection('messages').add({
       from: currentUser.uid, fromName: myDisplayName(), text, translated,
-      fromLang: myLang, targetLang, type: messageType, createdAt: now
+      fromLang: chatSourceLang, targetLang, type: messageType, createdAt: now
     });
     await db.collection('chats').doc(chatId).set({
       participants: [currentUser.uid, chatOpenWith.uid].sort(),
@@ -1470,7 +1475,7 @@ async function uploadChatFiles(fileList) {
       await db.collection('chats').doc(chatId).collection('messages').add({
         from: currentUser.uid, fromName: myDisplayName(), type: 'file', fileUrl: url,
         storagePath: path, fileName: file.name, contentType: file.type || 'application/octet-stream',
-        size: file.size, fromLang: myLang, createdAt: now
+        size: file.size, fromLang: chatSourceLang, createdAt: now
       });
       await db.collection('chats').doc(chatId).set({
         participants: [currentUser.uid, chatOpenWith.uid].sort(), lastMessage: '📎 ' + file.name,
@@ -1533,7 +1538,7 @@ if ($('chMic')) {
         const formData = new FormData();
         formData.append('file', blob, 'audio.webm');
         formData.append('target_lang', targetLang);
-        formData.append('language', chatTranslationEnabled ? '' : myLang);
+        formData.append('language', chatTranslationEnabled ? '' : chatSourceLang);
         formData.append('duration_ms', String(durationMs));
         
         try {
@@ -1823,7 +1828,7 @@ function endCall() {
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   if (localRecorder && localRecorder.state === 'recording') localRecorder.stop();
   if (isCallTranslating) stopCallTranslation();
-  stopAudio();
+  stopIsolatedAudio('call');
   callRemoteVideo.muted = false;
   callRemoteVideo.srcObject = null; callLocalVideo.srcObject = null;
   callOverlay.style.display = 'none';
