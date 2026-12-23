@@ -150,14 +150,13 @@ async def tts_endpoint(req: TTSRequest):
         return Response(bytes(chunks),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
     except Exception as e: raise HTTPException(502,f"TTS failed: {str(e)[:180]}")
 
-@app.post("/transcribe")
-async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0)):
+async def _transcribe_upload(file: UploadFile, target_lang: str, language: str, duration_ms: int, channel: str):
     started=time.monotonic()
     name=(file.filename or "audio.webm").lower()
     ctype=(file.content_type or "").lower()
     video_exts=(".mp4",".mov",".m4v",".webm",".avi",".mkv")
     is_video=ctype.startswith("video/") or name.endswith(video_exts)
-    log.info("TRANSCRIBE start filename=%s content_type=%s video=%s target=%s", name, ctype, is_video, target_lang)
+    log.info("TRANSCRIBE channel=%s start filename=%s content_type=%s video=%s target=%s duration_ms=%s", channel, name, ctype, is_video, target_lang, duration_ms)
     audio_exts=(".webm",".wav",".mp3",".m4a",".ogg",".mpga",".mpeg",".flac")
     if not is_video and not (ctype.startswith("audio/") or name.endswith(audio_exts) or ctype=="application/octet-stream"):
         raise HTTPException(415,"نوع الملف غير مدعوم؛ أرسل ملفاً صوتياً أو فيديو.")
@@ -196,7 +195,7 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         target=(target_lang or "ar").lower()
         log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
         translated=await translate_text(original,src,target) if target!=src else original
-        log.info("TRANSCRIBE success elapsed=%.2fs", time.monotonic()-started)
+        log.info("TRANSCRIBE channel=%s success elapsed=%.2fs", channel, time.monotonic()-started)
         return {"original":original,"translated":translated,"source_lang":src,"reason":"ok","media_type":"video" if is_video else "audio"}
     except HTTPException: raise
     except subprocess.TimeoutExpired:
@@ -209,6 +208,21 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
             if path and os.path.exists(path):
                 try: os.remove(path)
                 except OSError: pass
+
+
+# Separate public routes keep Face-to-Face and Messenger independently observable.
+# The shared worker contains only stateless upload/transcription logic.
+@app.post("/transcribe")
+async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
+    return await _transcribe_upload(file, target_lang, language, duration_ms, "legacy")
+
+@app.post("/f2f/transcribe")
+async def f2f_transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
+    return await _transcribe_upload(file, target_lang, language, duration_ms, "face-to-face")
+
+@app.post("/messenger/transcribe")
+async def messenger_transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
+    return await _transcribe_upload(file, target_lang, language, duration_ms, "messenger")
 
 class Rooms:
     def __init__(self): self.rooms={}; self.lock=asyncio.Lock()
