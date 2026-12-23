@@ -16,7 +16,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, 
 
 @app.middleware("http")
 async def transcribe_ingress_diagnostics(request, call_next):
-    if request.url.path == "/transcribe" and request.method == "POST":
+    if request.url.path in ("/transcribe", "/messenger/transcribe") and request.method == "POST":
         started = time.monotonic()
         log.info(
             "TRANSCRIBE ingress content_length=%s content_type=%s origin=%s",
@@ -209,6 +209,18 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
             if path and os.path.exists(path):
                 try: os.remove(path)
                 except OSError: pass
+
+
+@app.post("/messenger/transcribe")
+async def messenger_transcribe_endpoint(
+    file: UploadFile = File(...),
+    target_lang: str = Form("ar"),
+    language: str = Form(""),
+    duration_ms: int = Form(0),
+):
+    """Dedicated Messenger route; reuses the tested stateless transcription pipeline."""
+    log.info("MESSENGER_TRANSCRIBE request received")
+    return await transcribe_endpoint(file, target_lang, language, duration_ms)
 
 class Rooms:
     def __init__(self): self.rooms={}; self.lock=asyncio.Lock()
