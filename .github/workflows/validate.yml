@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, "fix/**", "integration/**"]
   push:
-    branches: [main, "fix/**"]
+    branches: [main, "fix/**", "integration/**"]
 
 jobs:
   syntax:
