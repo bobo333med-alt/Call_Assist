@@ -237,6 +237,8 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 #chMic { background: #10b981; border-radius: 50%; width: 46px; height: 46px; border: none; color: white; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(16,185,129,0.3); transition: 0.2s; }
 #chTranslateToggle { min-width:44px; height:44px; border:0; border-radius:12px; background:#475569; color:#fff; cursor:pointer; }
 #chTranslateToggle.active { background:#059669; box-shadow:0 0 0 2px rgba(16,185,129,.35); }
+#chAudioToggle { min-width:40px; height:44px; border:0; border-radius:12px; background:#475569; color:#fff; cursor:pointer; }
+#chAudioToggle.active { background:#0f766e; box-shadow:0 0 0 2px rgba(45,212,191,.35); }
 #chMic.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239,68,68,0.6); }
 #chBack { background: rgba(255,255,255,0.1); border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); padding: 8px 12px; }
 
@@ -379,7 +381,8 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
   <div id="chStatus" style="min-height:16px; font-size:12px; color:#fbbf24; width:100%; max-width:420px; text-align:center; font-weight:bold;"></div>
   <div style="display:flex; gap:10px; width:100%; max-width:420px; flex-shrink:0; padding-bottom:env(safe-area-inset-bottom);">
     <input type="text" id="chInput" maxlength="2000" style="flex:1;">
-    <button id="chTranslateToggle" class="call-btn translate" type="button" title="تشغيل/إيقاف الترجمة" aria-pressed="false">🌐</button>
+    <button id="chTranslateToggle" class="call-btn translate" type="button" title="تشغيل/إيقاف ترجمة كلامك" aria-pressed="false">🌐</button>
+    <button id="chAudioToggle" type="button" title="تفعيل سماع الترجمة الصوتية الواردة" aria-pressed="false">🔊</button>
     <button id="chAttach" type="button" title="إرسال صورة أو فيديو أو ملف" style="width:44px;height:44px;border:0;border-radius:12px;background:#475569;color:#fff;font-size:20px;">📎</button>
     <input id="chFileInput" type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.odt,.ods,.mp3,.m4a,.wav,.ogg,.webm" multiple hidden>
     <button id="chMic" title="ابدأ التسجيل ثم اضغط ثانية للإرسال">🎤</button>
@@ -1040,6 +1043,10 @@ let db = null, friendsReady = false, friendsInitPromise = null, friendsUnsubs = 
 let friendsCache = [], requestsCache = [], currentInvite = null, lastFriendsError = null;
 let chatsByFriend = {}, chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
 let chatTranslationEnabled = false;
+let chatAutoSpeakEnabled = false;
+let chatAudioContext = null;
+let chatAudioSource = null;
+let chatPlaybackQueue = Promise.resolve();
 let chatVoiceSendBusy = false;
 let chatVoiceQueue = Promise.resolve();
 let chatContinuousStream = null;
@@ -1286,9 +1293,8 @@ function renderChatMsgs() {
         translated.style.cssText = 'font-size:12px;opacity:.82;font-style:italic;margin-top:5px;white-space:pre-wrap;'; div.appendChild(translated);
       }
       if (m.type === 'voice' && !mine && m.translated && !seenIncomingVoiceIds.has(m.id)) {
-        seenIncomingVoiceIds.add(m.id);
-        // النطق للرسائل الصوتية المترجمة فقط؛ لا نرسل ولا نشغّل التسجيل الأصلي.
-        setTimeout(() => { if (chatOpenWith && currentUser) speak(m.translated, m.targetLang || myLang); }, 80);
+        if (chatAutoSpeakEnabled) queueChatTranslatedVoice(m);
+        else if ($('chStatus')) $('chStatus').textContent = '🔊 اضغط زر الصوت لتفعيل سماع الترجمة الواردة.';
       }
     }
     box.appendChild(div);
@@ -1300,6 +1306,62 @@ function formatFileSize(bytes) {
   const units = ['B','KB','MB','GB']; let n = bytes, i = 0;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
   return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+async function setChatAutoSpeakEnabled(enabled) {
+  const btn = $('chAudioToggle');
+  if (!enabled) {
+    chatAutoSpeakEnabled = false;
+    if (chatAudioSource) { try { chatAudioSource.stop(); } catch (e) {} chatAudioSource = null; }
+    if (chatAudioContext && chatAudioContext.state === 'running') { try { await chatAudioContext.suspend(); } catch (e) {} }
+    if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); btn.title = 'تفعيل سماع الترجمة الصوتية الواردة'; }
+    if ($('chStatus')) $('chStatus').textContent = 'تم إيقاف النطق التلقائي للترجمة الواردة.';
+    return;
+  }
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error('المتصفح لا يدعم تشغيل الصوت المتقدم');
+    if (!chatAudioContext) chatAudioContext = new AudioContextClass();
+    await chatAudioContext.resume();
+    // صوت صامت قصير داخل ضغطة المستخدم لفتح إذن تشغيل الصوت لاحقاً على الهاتف.
+    const silent = chatAudioContext.createBufferSource();
+    silent.buffer = chatAudioContext.createBuffer(1, 1, chatAudioContext.sampleRate);
+    silent.connect(chatAudioContext.destination); silent.start(0);
+    chatAutoSpeakEnabled = true;
+    if (btn) { btn.classList.add('active'); btn.setAttribute('aria-pressed','true'); btn.title = 'سماع الترجمة الصوتية مفعّل — اضغط لإيقافه'; }
+    if ($('chStatus')) $('chStatus').textContent = '🔊 تم تفعيل سماع الترجمة الواردة.';
+    chatMsgsCache.filter(m => m.type === 'voice' && m.from !== currentUser.uid && m.translated && !seenIncomingVoiceIds.has(m.id)).forEach(queueChatTranslatedVoice);
+  } catch (e) {
+    chatAutoSpeakEnabled = false;
+    if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); }
+    if ($('chStatus')) $('chStatus').textContent = '⚠️ تعذر تفعيل الصوت: ' + (e.message || e);
+  }
+}
+function queueChatTranslatedVoice(message) {
+  if (!chatAutoSpeakEnabled || !message || !message.id || seenIncomingVoiceIds.has(message.id)) return;
+  seenIncomingVoiceIds.add(message.id);
+  chatPlaybackQueue = chatPlaybackQueue.then(async () => {
+    if (!chatAutoSpeakEnabled) { seenIncomingVoiceIds.delete(message.id); return; }
+    try {
+      const text = cleanTextForTTS(message.translated || '');
+      if (!text) return;
+      const response = await fetch(TTS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 4000), lang: message.targetLang || myLang, voice: voiceSelect ? voiceSelect.value : 'woman', session_id: SESSION_ID }) });
+      if (!response.ok) throw new Error('TTS HTTP ' + response.status);
+      const bytes = await response.arrayBuffer();
+      if (!chatAutoSpeakEnabled) { seenIncomingVoiceIds.delete(message.id); return; }
+      if (chatAudioContext.state !== 'running') await chatAudioContext.resume();
+      const audioBuffer = await chatAudioContext.decodeAudioData(bytes.slice(0));
+      if (!chatAutoSpeakEnabled) { seenIncomingVoiceIds.delete(message.id); return; }
+      const source = chatAudioContext.createBufferSource();
+      source.buffer = audioBuffer; source.connect(chatAudioContext.destination); chatAudioSource = source;
+      await new Promise(resolve => {
+        source.onended = () => { if (chatAudioSource === source) chatAudioSource = null; resolve(); };
+        source.start(0);
+      });
+    } catch (e) {
+      seenIncomingVoiceIds.delete(message.id);
+      if ($('chStatus')) $('chStatus').textContent = '⚠️ تعذر تشغيل الترجمة الصوتية: ' + (e.message || e);
+    }
+  });
 }
 async function setChatTranslationEnabled(enabled) {
   const btn = $('chTranslateToggle');
@@ -1339,7 +1401,7 @@ function startChatContinuousSegment() {
   const recorder = new MediaRecorder(chatContinuousStream, { mimeType });
   chatContinuousRecorder = recorder;
   recorder.ondataavailable = e => { if (e.data && e.data.size) chatContinuousChunks.push(e.data); };
-  recorder.onerror = e => { console.error('Continuous voice recorder error', e); $('chStatus').textContent = '⚠️ حدث خطأ أثناء التسجيل.'; };
+  recorder.onerror = e => { console.error('Continuous voice recorder error', e); $('chStatus').textContent = '⚠️ حدث خطأ أثناء التسجيل؛ أوقفت وضع الترجمة لحماية الميكروفون.'; setChatTranslationEnabled(false); };
   recorder.onstop = () => {
     const chunks = chatContinuousChunks.slice();
     const shouldSend = chatContinuousSendRequested;
@@ -1392,7 +1454,7 @@ function processChatVoiceSegment(blob, durationMs = 0) {
       const original = (data.original || '').trim();
       const translated = (data.translated || '').trim();
       if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
-      if (!translated || translated === original) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
+      if (!translated) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
       await sendTranslatedVoiceToFriend(original, translated, friendSnapshot, senderSnapshot, targetLangSnapshot);
     } catch (e) {
       $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e);
@@ -1489,6 +1551,7 @@ if ($('chBack')) $('chBack').addEventListener('click', () => {
 });
 if ($('chSend')) $('chSend').addEventListener('click', () => sendChatMessage());
 if ($('chTranslateToggle')) $('chTranslateToggle').addEventListener('click', () => { if (chatTranslationEnabled) setChatTranslationEnabled(false); else setChatTranslationEnabled(true); });
+if ($('chAudioToggle')) $('chAudioToggle').addEventListener('click', () => setChatAutoSpeakEnabled(!chatAutoSpeakEnabled));
 if ($('chAttach')) $('chAttach').addEventListener('click', () => $('chFileInput').click());
 if ($('chFileInput')) $('chFileInput').addEventListener('change', e => { uploadChatFiles(e.target.files); e.target.value = ''; });
 if ($('chInput')) {
@@ -1542,7 +1605,7 @@ if ($('chMic')) {
             if (data.original && data.original.length > 1) {
               const voiceText = chatTranslationEnabled ? data.original : data.original;
               const voiceTranslation = chatTranslationEnabled ? data.translated : '';
-              if (chatTranslationEnabled && (!voiceTranslation || voiceTranslation.trim() === voiceText.trim())) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
+              if (chatTranslationEnabled && !voiceTranslation) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
               await sendChatMessage(voiceText, voiceTranslation, 'voice');
             } else {
               $('chStatus').textContent = '⚠️ لم يتم التعرف على كلام.';
