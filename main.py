@@ -130,14 +130,17 @@ async def tts_endpoint(req: TTSRequest):
 
 @app.post("/transcribe")
 async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0)):
+    started=time.monotonic()
     name=(file.filename or "audio.webm").lower()
     ctype=(file.content_type or "").lower()
     video_exts=(".mp4",".mov",".m4v",".webm",".avi",".mkv")
     is_video=ctype.startswith("video/") or name.endswith(video_exts)
+    log.info("TRANSCRIBE start filename=%s content_type=%s video=%s target=%s", name, ctype, is_video, target_lang)
     audio_exts=(".webm",".wav",".mp3",".m4a",".ogg",".mpga",".mpeg",".flac")
     if not is_video and not (ctype.startswith("audio/") or name.endswith(audio_exts) or ctype=="application/octet-stream"):
         raise HTTPException(415,"نوع الملف غير مدعوم؛ أرسل ملفاً صوتياً أو فيديو.")
     data=await file.read(25*1024*1024+1)
+    log.info("TRANSCRIBE upload_read bytes=%d elapsed=%.2fs", len(data), time.monotonic()-started)
     if len(data)>25*1024*1024: raise HTTPException(413,"حجم الملف يتجاوز 25MB")
     if len(data)<1000: return {"original":"","translated":"","reason":"too_small"}
     if not os.getenv("GROQ_API_KEY"): raise HTTPException(503,"GROQ_API_KEY غير مضبوط في Render")
@@ -156,18 +159,22 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
                 raise HTTPException(422,"تعذر استخراج الصوت من الفيديو. "+detail[-250:])
         else:
             audio_path=source_path
+        log.info("TRANSCRIBE whisper_start bytes=%d", os.path.getsize(audio_path))
         client=AsyncOpenAI(base_url=GROQ_BASE,api_key=os.getenv("GROQ_API_KEY"),timeout=120)
         with open(audio_path,"rb") as audio:
             args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
             if language and language.lower() in LANG_NAMES: args["language"]=language.lower()
             result=await client.audio.transcriptions.create(**args)
+        log.info("TRANSCRIBE whisper_done elapsed=%.2fs", time.monotonic()-started)
         original=(getattr(result,"text","") or "").strip()
         detected=(getattr(result,"language","") or language or "ar").lower()
         aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","russian":"ru"}
         src=aliases.get(detected,detected)
         if not original: return {"original":"","translated":"","reason":"no_speech"}
         target=(target_lang or "ar").lower()
+        log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
         translated=await translate_text(original,src,target) if target!=src else original
+        log.info("TRANSCRIBE success elapsed=%.2fs", time.monotonic()-started)
         return {"original":original,"translated":translated,"source_lang":src,"reason":"ok","media_type":"video" if is_video else "audio"}
     except HTTPException: raise
     except subprocess.TimeoutExpired:
