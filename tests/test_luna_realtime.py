@@ -78,6 +78,83 @@ class FirebaseTokenVerificationTests(unittest.TestCase):
         self.assertNotIn("ar", luna_realtime.SOURCE_LANGUAGES)
         self.assertIn("ar", luna_realtime.TARGET_LANGUAGES)
 
+
+    def test_authenticated_bridge_relays_pcm_and_translation_events(self):
+        import json
+        import os
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        class FakeUpstream:
+            def __init__(self):
+                self.queue = asyncio.Queue()
+                self.sent = []
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def send(self, payload):
+                self.sent.append(payload)
+                if isinstance(payload, str):
+                    command = json.loads(payload)
+                    if command.get("action") == "start":
+                        self.queue.put_nowait(json.dumps({"type": "session_opened", "request_id": "test-request"}))
+                        self.queue.put_nowait(json.dumps({"type": "started"}))
+                    elif command.get("action") == "finish":
+                        self.queue.put_nowait(json.dumps({"type": "translation", "text": "Bonjour."}))
+                        self.queue.put_nowait(json.dumps({"type": "completed"}))
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                item = await self.queue.get()
+                if item is None:
+                    raise StopAsyncIteration
+                return item
+
+        fake = FakeUpstream()
+        app = FastAPI()
+        app.include_router(luna_realtime.router)
+        with patch.dict(os.environ, {"VUILABS_API_KEY": "unit-test-key"}):
+            with patch.object(
+                luna_realtime,
+                "_verify_firebase_id_token",
+                new=AsyncMock(return_value="test-user"),
+            ), patch.object(
+                luna_realtime,
+                "ws_connect",
+                side_effect=lambda endpoint, **kwargs: fake,
+            ) as connect:
+                with TestClient(app) as client:
+                    with client.websocket_connect("/ws/luna/interpret") as socket:
+                        socket.send_json({"type": "auth", "token": "firebase-test-token"})
+                        socket.send_json({
+                            "type": "start",
+                            "source_lang": "fr",
+                            "target_lang": "ar",
+                            "enable_tts": False,
+                        })
+                        self.assertEqual(socket.receive_json()["type"], "session_opened")
+                        self.assertEqual(socket.receive_json()["type"], "started")
+                        pcm = b"\\x00\\x00" * 1600
+                        socket.send_bytes(pcm)
+                        socket.send_json({"action": "finish"})
+                        self.assertEqual(socket.receive_json()["text"], "Bonjour.")
+                        self.assertEqual(socket.receive_json()["type"], "completed")
+
+                connect.assert_called_once()
+                self.assertEqual(connect.call_args.args[0], luna_realtime.LUNA_DEFAULT_URL)
+                self.assertEqual(connect.call_args.kwargs["additional_headers"]["X-API-Key"], "unit-test-key")
+                self.assertIn(pcm, fake.sent)
+                start_payload = json.loads(next(item for item in fake.sent if isinstance(item, str)))
+                self.assertEqual(start_payload["source_lang"], "fr")
+                self.assertEqual(start_payload["target_lang"], "ar")
+                self.assertFalse(start_payload["enable_tts")
+
     def test_rejects_missing_token(self):
         with self.assertRaises(ValueError):
             asyncio.run(luna_realtime._verify_firebase_id_token(""))
