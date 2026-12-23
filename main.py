@@ -39,7 +39,7 @@ async def transcribe_ingress_diagnostics(request, call_next):
     return await call_next(request)
 
 GROQ_BASE = "https://api.groq.com/openai/v1"
-LANG_NAMES = {"ar":"Arabic","fr":"French","en":"English","de":"German","tr":"Turkish","it":"Italian","zh":"Chinese","ru":"Russian","es":"Spanish","pt":"Portuguese","nl":"Dutch","ja":"Japanese","ko":"Korean"}
+LANG_NAMES = {"ar":"Arabic","fr":"French","en":"English","de":"German","tr":"Turkish","it":"Italian","zh":"Chinese","ru":"Russian","es":"Spanish","pt":"Portuguese","nl":"Dutch","no":"Norwegian","ja":"Japanese","ko":"Korean","ms":"Malay","yue":"Cantonese","id":"Indonesian","th":"Thai","vi":"Vietnamese","ur":"Urdu","sw":"Swahili"}
 TRANS_CACHE = {}
 SESSIONS = {}
 
