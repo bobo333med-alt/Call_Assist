@@ -1,4 +1,4 @@
-import os, asyncio, logging
+import os, asyncio, logging, re
 from typing import Literal
 import httpx
 
@@ -21,7 +21,15 @@ async def _post(url: str, headers: dict, payload: dict) -> dict:
                 if r.status_code in (429, 500, 502, 503, 504):
                     last = f"{r.status_code}: {r.text[:200]}"
                     if r.status_code == 429:
-                        raise RuntimeError(f"Groq rate limit exceeded: {r.text[:300]}")
+                        detail = r.text[:300]
+                        lower = detail.lower()
+                        if "requests per minute" in lower and attempt + 1 < MAX_RETRIES:
+                            match = re.search(r"try again in (\d+(?:\.\d+)?)s", lower)
+                            delay = max(2.0, float(match.group(1)) + 1.0 if match else 5.0)
+                            logger.warning("Groq chat RPM limit; retrying after %.1fs", delay)
+                            await asyncio.sleep(delay)
+                            continue
+                        raise RuntimeError(f"Groq rate limit exceeded: {detail}")
                     await asyncio.sleep(1.0 * (2 ** attempt))
                     continue
                 r.raise_for_status()
