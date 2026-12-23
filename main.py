@@ -186,7 +186,18 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         with open(audio_path,"rb") as audio:
             args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
             if language and language.lower() in LANG_NAMES: args["language"]=language.lower()
-            result=await client.audio.transcriptions.create(**args)
+            try:
+                result=await client.audio.transcriptions.create(**args)
+            except Exception as primary_error:
+                status=getattr(primary_error,"status_code",None)
+                is_rate_limited=(status==429 or "429" in str(primary_error) or "rate limit" in str(primary_error).lower())
+                if not is_rate_limited:
+                    raise
+                log.warning("Groq whisper-large-v3 rate limit reached; trying whisper-large-v3-turbo")
+                audio.seek(0)
+                args["model"]="whisper-large-v3-turbo"
+                result=await client.audio.transcriptions.create(**args)
+                log.info("TRANSCRIBE turbo_fallback_success")
         log.info("TRANSCRIBE whisper_done elapsed=%.2fs", time.monotonic()-started)
         original=(getattr(result,"text","") or "").strip()
         detected=(getattr(result,"language","") or language or "ar").lower()
