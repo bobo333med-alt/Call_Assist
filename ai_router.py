@@ -6,6 +6,8 @@ logger = logging.getLogger("ai_router")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 OR_URL   = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT, MAX_RETRIES = 40, 2
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
+RETIRED_GROQ_MODELS = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}
 
 def _env(k: str, d: str = "") -> str:
     return os.getenv(k, d).strip()
@@ -30,8 +32,12 @@ async def _post(url: str, headers: dict, payload: dict) -> dict:
 async def _groq(messages, model=None, **kw):
     key = _env("GROQ_API_KEY")
     if not key: raise RuntimeError("GROQ_API_KEY missing")
+    configured_model = model or _env("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+    if configured_model in RETIRED_GROQ_MODELS:
+        logger.warning("Configured Groq model %s is retired; using %s", configured_model, DEFAULT_GROQ_MODEL)
+        configured_model = DEFAULT_GROQ_MODEL
     payload = {
-        "model": model or _env("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        "model": configured_model,
         "messages": messages,
         "temperature": kw.get("temperature", 0.1),
         "max_tokens": kw.get("max_tokens", 1000),
