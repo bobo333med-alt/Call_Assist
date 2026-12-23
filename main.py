@@ -141,7 +141,7 @@ async def chat_endpoint(req: ChatRequest):
 async def tts_endpoint(req: TTSRequest):
     text=(req.text or "").strip()
     if not text: raise HTTPException(400,"text فارغ")
-    voices={"ar":"ar-SA-ZariyahNeural","fr":"fr-FR-DeniseNeural","en":"en-US-JennyNeural","de":"de-DE-KatjaNeural","tr":"tr-TR-EmelNeural","it":"it-IT-ElsaNeural","es":"es-ES-ElviraNeural","pt":"pt-PT-RaquelNeural","zh":"zh-CN-XiaoxiaoNeural","ru":"ru-RU-SvetlanaNeural","nl":"nl-NL-ColetteNeural","no":"no-NO-PernilleNeural","ja":"ja-JP-NanamiNeural","ko":"ko-KR-SunHiNeural","ms":"ms-MY-YasminNeural","yue":"zh-HK-HiuGaaiNeural","id":"id-ID-GadisNeural","th":"th-TH-PremwadeeNeural","vi":"vi-VN-HoaiMyNeural","ur":"ur-PK-UzmaNeural","sw":"sw-KE-ZuriNeural"}
+    voices={"ar":"ar-SA-ZariyahNeural","fr":"fr-FR-DeniseNeural","en":"en-US-JennyNeural","de":"de-DE-KatjaNeural","tr":"tr-TR-EmelNeural","it":"it-IT-ElsaNeural","es":"es-ES-ElviraNeural","pt":"pt-PT-RaquelNeural","zh":"zh-CN-XiaoxiaoNeural","ru":"ru-RU-SvetlanaNeural","nl":"nl-NL-ColetteNeural","no":"nb-NO-PernilleNeural","ja":"ja-JP-NanamiNeural","ko":"ko-KR-SunHiNeural","ms":"ms-MY-YasminNeural","yue":"zh-HK-HiuGaaiNeural","id":"id-ID-GadisNeural","th":"th-TH-PremwadeeNeural","vi":"vi-VN-HoaiMyNeural","ur":"ur-PK-UzmaNeural","sw":"sw-KE-ZuriNeural"}
     voice=voices.get((req.lang or "ar").lower(),"en-US-JennyNeural")
     try:
         chunks=bytearray()
