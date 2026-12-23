@@ -16,7 +16,7 @@ class LanguageCoverageTests(unittest.TestCase):
                         cls.assignments[target.id] = ast.literal_eval(node.value)
                     elif isinstance(target, ast.Name) and target.id == "WHISPER_LANG_CODES":
                         cls.assignments[target.id] = set(ast.literal_eval(node.value.args[0]))
-            if isinstance(node, ast.FunctionDef) and node.name == "tts_endpoint":
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "tts_endpoint":
                 for child in ast.walk(node):
                     if isinstance(child, ast.Assign):
                         for target in child.targets:
