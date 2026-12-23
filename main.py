@@ -150,13 +150,18 @@ async def tts_endpoint(req: TTSRequest):
         return Response(bytes(chunks),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
     except Exception as e: raise HTTPException(502,f"TTS failed: {str(e)[:180]}")
 
-async def _transcribe_upload(file: UploadFile, target_lang: str, language: str, duration_ms: int, channel: str):
+async def _transcribe_upload(file: UploadFile, target_lang: str, language: str, duration_ms: str, channel: str):
+    try:
+        duration_value = int(duration_ms or "0")
+        if duration_value < 0: raise ValueError("negative duration")
+    except (TypeError, ValueError):
+        raise HTTPException(422, "duration_ms يجب أن يكون رقماً صحيحاً غير سالب")
     started=time.monotonic()
     name=(file.filename or "audio.webm").lower()
     ctype=(file.content_type or "").lower()
     video_exts=(".mp4",".mov",".m4v",".webm",".avi",".mkv")
     is_video=ctype.startswith("video/") or name.endswith(video_exts)
-    log.info("TRANSCRIBE channel=%s start filename=%s content_type=%s video=%s target=%s duration_ms=%s", channel, name, ctype, is_video, target_lang, duration_ms)
+    log.info("TRANSCRIBE channel=%s start filename=%s content_type=%s video=%s target=%s duration_ms=%s", channel, name, ctype, is_video, target_lang, duration_value)
     audio_exts=(".webm",".wav",".mp3",".m4a",".ogg",".mpga",".mpeg",".flac")
     if not is_video and not (ctype.startswith("audio/") or name.endswith(audio_exts) or ctype=="application/octet-stream"):
         raise HTTPException(415,"نوع الملف غير مدعوم؛ أرسل ملفاً صوتياً أو فيديو.")
@@ -213,15 +218,15 @@ async def _transcribe_upload(file: UploadFile, target_lang: str, language: str, 
 # Separate public routes keep Face-to-Face and Messenger independently observable.
 # The shared worker contains only stateless upload/transcription logic.
 @app.post("/transcribe")
-async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
+async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: str = Form("0")):
     return await _transcribe_upload(file, target_lang, language, duration_ms, "legacy")
 
 @app.post("/f2f/transcribe")
-async def f2f_transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
+async def f2f_transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: str = Form("0")):
     return await _transcribe_upload(file, target_lang, language, duration_ms, "face-to-face")
 
 @app.post("/messenger/transcribe")
-async def messenger_transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
+async def messenger_transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: str = Form("0")):
     return await _transcribe_upload(file, target_lang, language, duration_ms, "messenger")
 
 class Rooms:
