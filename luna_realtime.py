@@ -223,3 +223,13 @@ async def luna_interpret(websocket: WebSocket) -> None:
             await websocket.close(code=1011, reason="Luna interpretation unavailable")
         except Exception:
             pass
+
+
+@router.get("/health/luna")
+async def luna_health() -> dict[str, Any]:
+    """Expose readiness metadata only; never return the provider credential."""
+    return {
+        "configured": bool(os.getenv("VUILABS_API_KEY", "").strip()),
+        "source_languages": sorted(SOURCE_LANGUAGES),
+        "target_languages": sorted(TARGET_LANGUAGES),
+    }
