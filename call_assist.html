@@ -1585,6 +1585,8 @@ async function speakIsolated(text, lang, channel) {
   const id = ++isolatedAudioIds[channel];
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
+  let audioUrl = null;
+  let player = null;
   try {
     const res = await fetch(TTS_URL, {
       method: 'POST',
@@ -1593,17 +1595,22 @@ async function speakIsolated(text, lang, channel) {
     });
     if (!res.ok) throw new Error('tts ' + res.status);
     if (id !== isolatedAudioIds[channel]) return;
-    const url = URL.createObjectURL(await res.blob());
-    const player = new Audio(url);
+    audioUrl = URL.createObjectURL(await res.blob());
+    player = new Audio(audioUrl);
     isolatedAudioPlayers[channel] = player;
     const cleanup = () => {
-      URL.revokeObjectURL(url);
+      if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = null; }
       if (isolatedAudioPlayers[channel] === player) isolatedAudioPlayers[channel] = null;
     };
     player.onended = cleanup;
     player.onerror = cleanup;
     await player.play();
   } catch (e) {
+    if (player) {
+      try { player.pause(); } catch (_) {}
+      if (isolatedAudioPlayers[channel] === player) isolatedAudioPlayers[channel] = null;
+    }
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
     if (id === isolatedAudioIds[channel]) console.warn(channel + ' speech failed', e);
   }
 }
