@@ -40,6 +40,7 @@ async def transcribe_ingress_diagnostics(request, call_next):
 
 GROQ_BASE = "https://api.groq.com/openai/v1"
 LANG_NAMES = {"ar":"Arabic","fr":"French","en":"English","de":"German","tr":"Turkish","it":"Italian","zh":"Chinese","ru":"Russian","es":"Spanish","pt":"Portuguese","nl":"Dutch","no":"Norwegian","ja":"Japanese","ko":"Korean","ms":"Malay","yue":"Cantonese","id":"Indonesian","th":"Thai","vi":"Vietnamese","ur":"Urdu","sw":"Swahili"}
+WHISPER_LANG_CODES = frozenset({"ar","fr","en","de","tr","it","zh","ru","es","pt","nl","no","ja","ko","ms","id","th","vi","ur","sw"})
 TRANS_CACHE = {}
 SESSIONS = {}
 
@@ -142,7 +143,7 @@ async def chat_endpoint(req: ChatRequest):
 async def tts_endpoint(req: TTSRequest):
     text=(req.text or "").strip()
     if not text: raise HTTPException(400,"text فارغ")
-    voices={"ar":"ar-SA-ZariyahNeural","fr":"fr-FR-DeniseNeural","en":"en-US-JennyNeural","de":"de-DE-KatjaNeural","tr":"tr-TR-EmelNeural","it":"it-IT-ElsaNeural","es":"es-ES-ElviraNeural","pt":"pt-PT-RaquelNeural","zh":"zh-CN-XiaoxiaoNeural","ru":"ru-RU-SvetlanaNeural"}
+    voices={"ar":"ar-SA-ZariyahNeural","fr":"fr-FR-DeniseNeural","en":"en-US-JennyNeural","de":"de-DE-KatjaNeural","tr":"tr-TR-EmelNeural","it":"it-IT-ElsaNeural","es":"es-ES-ElviraNeural","pt":"pt-PT-RaquelNeural","zh":"zh-CN-XiaoxiaoNeural","ru":"ru-RU-SvetlanaNeural","nl":"nl-NL-ColetteNeural","no":"no-NO-PernilleNeural","ja":"ja-JP-NanamiNeural","ko":"ko-KR-SunHiNeural","ms":"ms-MY-YasminNeural","yue":"zh-HK-HiuGaaiNeural","id":"id-ID-GadisNeural","th":"th-TH-PremwadeeNeural","vi":"vi-VN-HoaiMyNeural","ur":"ur-PK-UzmaNeural","sw":"sw-KE-ZuriNeural"}
     voice=voices.get((req.lang or "ar").lower(),"en-US-JennyNeural")
     try:
         chunks=bytearray()
@@ -187,7 +188,7 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         client=AsyncOpenAI(base_url=GROQ_BASE,api_key=os.getenv("GROQ_API_KEY"),timeout=120)
         with open(audio_path,"rb") as audio:
             args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
-            if language and language.lower() in LANG_NAMES: args["language"]=language.lower()
+            if language and language.lower() in WHISPER_LANG_CODES: args["language"]=language.lower()
             try:
                 result=await client.audio.transcriptions.create(**args)
             except Exception as primary_error:
@@ -203,7 +204,7 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         log.info("TRANSCRIBE whisper_done elapsed=%.2fs", time.monotonic()-started)
         original=(getattr(result,"text","") or "").strip()
         detected=(getattr(result,"language","") or language or "ar").lower()
-        aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","russian":"ru"}
+        aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue","russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"}
         src=aliases.get(detected,detected)
         if not original: return {"original":"","translated":"","reason":"no_speech"}
         target=(target_lang or "ar").lower()
