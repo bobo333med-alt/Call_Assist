@@ -153,7 +153,7 @@ class FirebaseTokenVerificationTests(unittest.TestCase):
                 start_payload = json.loads(next(item for item in fake.sent if isinstance(item, str)))
                 self.assertEqual(start_payload["source_lang"], "fr")
                 self.assertEqual(start_payload["target_lang"], "ar")
-                self.assertFalse(start_payload["enable_tts")
+                self.assertFalse(start_payload["enable_tts"])
 
     def test_rejects_missing_token(self):
         with self.assertRaises(ValueError):
