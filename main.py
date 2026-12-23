@@ -69,14 +69,14 @@ class TranslateRequest(BaseModel):
 @app.get("/")
 @app.get("/health")
 async def health():
-    return {"ok": True, "status": "Call-Assist Backend is Running", "groq_key": bool(os.getenv("GROQ_API_KEY")), "openrouter_key": bool(os.getenv("OPENROUTER_API_KEY"))}
+    return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq", "groq_key": bool(os.getenv("GROQ_API_KEY"))}
 
 @app.get("/health/groq")
 async def health_groq():
     if not os.getenv("GROQ_API_KEY"): return {"status":"missing"}
     try:
         c=AsyncOpenAI(base_url=GROQ_BASE, api_key=os.getenv("GROQ_API_KEY"), timeout=15)
-        await c.chat.completions.create(model=os.getenv("GROQ_MODEL","llama-3.3-70b-versatile"),messages=[{"role":"user","content":"Reply OK"}],max_tokens=5)
+        await c.chat.completions.create(model=os.getenv("GROQ_MODEL","openai/gpt-oss-20b"),messages=[{"role":"user","content":"Reply OK"}],max_tokens=5)
         return {"status":"ok"}
     except Exception as e: return {"status":"error","detail":str(e)[:250]}
 
@@ -117,10 +117,8 @@ async def chat_endpoint(req: ChatRequest):
     if not req.messages: raise HTTPException(400,"messages فارغة")
     messages=req.messages
     try:
-        # الصور تحتاج نموذجاً متعدد الوسائط؛ لا نرسل image_url إلى نموذج نصي فقط.
-        provider="openrouter" if req.is_vision else None
-        if req.is_vision and not os.getenv("OPENROUTER_API_KEY"):
-            raise HTTPException(503,"ميزة الصور تحتاج OPENROUTER_API_KEY")
+        # Groq Qwen vision handles image requests; no external provider fallback.
+        provider="groq"
         if req.session_id and not req.is_translation and req.session_id in SESSIONS:
             ctx=SESSIONS[req.session_id][-10:]
             messages=messages[:1]+ctx+messages[1:] if messages and messages[0].get("role")=="system" else ctx+messages
