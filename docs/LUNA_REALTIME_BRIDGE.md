@@ -39,8 +39,14 @@ oversized or malformed audio frames, and requires a valid Firebase ID token.
 Luna v3 supports Arabic (`ar`) as a **target** language but not as a source
 language in the current API language matrix. The bridge enforces the published
 source/target allowlists; Arabic-to-French/English must continue through another
-engine until a provider supports Arabic source audio. The route is not a
-replacement for the existing `/transcribe` and `/messenger/transcribe` routes.
+engine until a provider supports Arabic source audio. For Messenger, the client now checks `/health/luna` and uses this bridge for
+supported language pairs when the server-side key is configured. It separately
+uses the existing Messenger transcription route to retain the original source
+transcript, then stores Luna's translated text through the existing chat flow.
+Incoming translated voice continues to use Chat-Core's existing `/tts` playback
+queue; the Luna binary TTS stream is disabled in this Messenger path to avoid
+paying for a second speech synthesis output. The bridge is not a replacement
+for the existing `/transcribe` and `/messenger/transcribe` routes.
 
 ## Current integration boundary
 
