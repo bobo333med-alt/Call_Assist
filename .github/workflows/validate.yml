@@ -2,7 +2,7 @@ name: Validate Call-Assist
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "fix/**"]
   push:
     branches: [main, "fix/**"]
 
@@ -18,6 +18,8 @@ jobs:
           python-version: "3.11"
       - name: Check Python syntax
         run: python -m compileall -q .
+      - name: Test language coverage
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
