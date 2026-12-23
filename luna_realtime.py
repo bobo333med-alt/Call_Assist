@@ -24,6 +24,8 @@ FIREBASE_CERTS_URL = (
     "securetoken@system.gserviceaccount.com"
 )
 LUNA_DEFAULT_URL = "wss://api.vuilabs.ai/v1/interpret/stream"
+SOURCE_LANGUAGES = frozenset({"zh", "en", "ja", "ko", "pt", "de", "fr", "ru", "es", "it", "ms", "yue", "id", "th"})
+TARGET_LANGUAGES = frozenset({"zh", "en", "ja", "ko", "pt", "de", "fr", "ru", "es", "it", "ms", "yue", "id", "th", "ar", "vi", "ur", "tr", "sw"})
 MAX_PCM_FRAME_BYTES = 32_000  # 1 second of 16 kHz mono PCM16
 CERT_CACHE: dict[str, Any] = {"expires": 0.0, "certs": {}}
 LUNA_SLOTS = asyncio.Semaphore(2)
@@ -102,8 +104,8 @@ async def luna_interpret(websocket: WebSocket) -> None:
 
         source = str(start.get("source_lang", "")).strip()
         target = str(start.get("target_lang", "")).strip()
-        if not re.fullmatch(r"[a-z]{2,3}", source) or not re.fullmatch(r"[a-z]{2,3}", target):
-            await websocket.close(code=4400, reason="Invalid source or target language")
+        if source not in SOURCE_LANGUAGES or target not in TARGET_LANGUAGES:
+            await websocket.close(code=4400, reason="Luna v3 does not support this source/target language pair")
             return
         if source == target:
             await websocket.close(code=4400, reason="Source and target languages must differ")
