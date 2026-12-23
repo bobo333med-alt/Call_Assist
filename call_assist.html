@@ -1474,6 +1474,8 @@ async function translateAudioWithLuna(blob, sourceLang, targetLang) {
   const opened = new Promise((resolve, reject) => { openedResolve = resolve; openedReject = reject; });
   const started = new Promise((resolve, reject) => { startedResolve = resolve; startedReject = reject; });
   const completed = new Promise((resolve, reject) => { completedResolve = resolve; completedReject = reject; });
+  opened.catch(() => {});
+  started.catch(() => {});
   completed.catch(() => {});
   const fail = error => {
     const err = error instanceof Error ? error : new Error(String(error || 'Luna connection failed'));
