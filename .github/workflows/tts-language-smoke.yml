@@ -1,0 +1,34 @@
+name: TTS language smoke test
+
+on:
+  push:
+    branches: ["test/tts-21-language-smoke"]
+
+jobs:
+  tts-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test all 21 deployed TTS voices
+        run: |
+          python - <<'PY'
+          import requests
+          import sys
+          url = "https://call-assist-ibj6.onrender.com/tts"
+          languages = ["ar","fr","en","de","tr","it","zh","ru","es","pt","nl","no","ja","ko","ms","yue","id","th","vi","ur","sw"]
+          failures = []
+          for lang in languages:
+              try:
+                  response = requests.post(url, json={"text":"This is a short speech test.","lang":lang}, timeout=35)
+                  content_type = response.headers.get("content-type", "")
+                  ok = response.status_code == 200 and "audio" in content_type and len(response.content) > 1000
+                  print(f"{lang}: HTTP {response.status_code}, {content_type}, {len(response.content)} bytes")
+                  if not ok:
+                      failures.append(lang)
+              except Exception as exc:
+                  print(f"{lang}: ERROR {exc}")
+                  failures.append(lang)
+          print(f"Passed: {len(languages)-len(failures)}/{len(languages)}")
+          if failures:
+              print("Failed languages:", ", ".join(failures))
+              sys.exit(1)
+          PY
