@@ -1,4 +1,4 @@
-import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess
+import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess, re
 from typing import Optional, Dict
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +41,32 @@ LANG_NAMES = {"ar":"Arabic","fr":"French","en":"English","de":"German","tr":"Tur
 WHISPER_LANG_CODES = frozenset({"ar","fr","en","de","tr","it","zh","ru","es","pt","nl","no","ja","ko","ms","id","th","vi","ur","sw"})
 TRANS_CACHE = {}
 SESSIONS = {}
+# Groq Whisper free-tier allows 10 requests/minute. Serialize calls and leave headroom.
+_whisper_request_lock = asyncio.Lock()
+_whisper_last_request_at = 0.0
+
+async def groq_whisper_create(client, args, max_attempts=3):
+    global _whisper_last_request_at
+    for attempt in range(max_attempts):
+        async with _whisper_request_lock:
+            wait_for_slot = 6.2 - (time.monotonic() - _whisper_last_request_at)
+            if wait_for_slot > 0:
+                await asyncio.sleep(wait_for_slot)
+            _whisper_last_request_at = time.monotonic()
+            try:
+                return await client.audio.transcriptions.create(**args)
+            except Exception as exc:
+                message = str(exc)
+                lower = message.lower()
+                status = getattr(exc, "status_code", None)
+                is_429 = status == 429 or "429" in message or "rate limit" in lower
+                if not is_429 or "requests per day" in lower or attempt + 1 >= max_attempts:
+                    raise
+                match = re.search(r"try again in (\d+(?:\.\d+)?)s", lower)
+                delay = max(6.5, float(match.group(1)) + 1.0 if match else 7.0)
+                log.warning("Groq Whisper RPM limit; queued retry in %.1fs (attempt %d/%d)", delay, attempt + 1, max_attempts)
+                await asyncio.sleep(delay)
+    raise RuntimeError("Groq Whisper retries exhausted")
 
 class TurnRequest(BaseModel):
     text: str
@@ -97,9 +123,17 @@ async def translate_text(text: str, src: str, tgt: str) -> str:
     if key in TRANS_CACHE: return TRANS_CACHE[key]
     prompt=[{"role":"system","content":f"Translate from {LANG_NAMES.get(src,src)} to {LANG_NAMES.get(tgt,tgt)}. Return ONLY the translation, without explanation."},{"role":"user","content":text[:5000]}]
     try:
-        response=await call_ai(prompt, temperature=0.0, max_tokens=1200)
-        translated=extract_text(response).strip().strip('"')
-        if not translated: raise RuntimeError("Empty translation")
+        translated=""
+        for attempt in range(2):
+            response=await call_ai(prompt, temperature=0.0, max_tokens=1200)
+            translated=extract_text(response).strip().strip('"')
+            if translated:
+                break
+            log.warning("Groq returned an empty translation; retrying once")
+            if attempt == 0:
+                await asyncio.sleep(0.7)
+        if not translated:
+            raise RuntimeError("Groq returned an empty translation twice; no source text was sent as a translation")
         TRANS_CACHE[key]=translated
         if len(TRANS_CACHE)>500: TRANS_CACHE.pop(next(iter(TRANS_CACHE)))
         return translated
@@ -186,16 +220,17 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
             args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
             if language and language.lower() in WHISPER_LANG_CODES: args["language"]=language.lower()
             try:
-                result=await client.audio.transcriptions.create(**args)
+                result=await groq_whisper_create(client,args,max_attempts=2)
             except Exception as primary_error:
                 status=getattr(primary_error,"status_code",None)
-                is_rate_limited=(status==429 or "429" in str(primary_error) or "rate limit" in str(primary_error).lower())
+                message=str(primary_error).lower()
+                is_rate_limited=(status==429 or "429" in message or "rate limit" in message)
                 if not is_rate_limited:
                     raise
-                log.warning("Groq whisper-large-v3 rate limit reached; trying whisper-large-v3-turbo")
+                log.warning("Groq whisper-large-v3 quota/limit reached; trying whisper-large-v3-turbo")
                 audio.seek(0)
                 args["model"]="whisper-large-v3-turbo"
-                result=await client.audio.transcriptions.create(**args)
+                result=await groq_whisper_create(client,args,max_attempts=3)
                 log.info("TRANSCRIBE turbo_fallback_success")
         log.info("TRANSCRIBE whisper_done elapsed=%.2fs", time.monotonic()-started)
         original=(getattr(result,"text","") or "").strip()
