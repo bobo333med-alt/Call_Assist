@@ -588,7 +588,9 @@ changeAuthLang(savedLang);
 const BASE_SERVER_URL = "https://call-assist-ibj6.onrender.com";
 const SERVER_URL = BASE_SERVER_URL + "/chat";
 const TTS_URL = BASE_SERVER_URL + "/tts";
-const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
+const F2F_TRANSCRIBE_URL = BASE_SERVER_URL + "/f2f/transcribe";
+const MESSENGER_TRANSCRIBE_URL = BASE_SERVER_URL + "/messenger/transcribe";
+const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe"; // backward compatibility
 const REQUEST_TIMEOUT_MS = 60000;
 const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
@@ -848,7 +850,7 @@ async function toggleLocalMic(speaker) {
       formData.append('language', lang);
       formData.append('duration_ms', String(durationMs));
       try {
-        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+        const res = await fetch(F2F_TRANSCRIBE_URL, { method: 'POST', body: formData });
         if (res.ok) {
           const data = await res.json();
           if (data.original && data.original.length > 1) {
@@ -975,7 +977,7 @@ videoUpload.addEventListener('change', async (e) => {
   formData.append('language', langA.value);
   formData.append('duration_ms', '10000');
   try {
-    const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+    const res = await fetch(F2F_TRANSCRIBE_URL, { method: 'POST', body: formData });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
     if (data.original) addMsg(data.original, 'user-b', 'AUTO');
@@ -1385,7 +1387,7 @@ function processChatVoiceSegment(blob, durationMs = 0) {
       formData.append('target_lang', targetLangSnapshot);
       formData.append('language', (senderSnapshot.lang || '').toLowerCase());
       formData.append('duration_ms', String(Math.max(0, durationMs)));
-      const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+      const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
       const original = (data.original || '').trim();
@@ -1535,7 +1537,7 @@ if ($('chMic')) {
         formData.append('duration_ms', String(durationMs));
         
         try {
-          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+          const res = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
           if (res.ok) {
             const data = await res.json();
             if (data.original && data.original.length > 1) {
@@ -1873,7 +1875,7 @@ async function transcribeRemoteChunk(blob, durationMs = 12000) {
   formData.append('target_lang', myListenLang);
   formData.append('language', '');
   formData.append('duration_ms', String(durationMs));
-  const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+  const response = await fetch(F2F_TRANSCRIBE_URL, { method: 'POST', body: formData });
   if (!response.ok) throw new Error('transcribe HTTP ' + response.status);
   const data = await response.json();
   if (!isCallTranslating || !data.original || data.original.length < 2) return;
