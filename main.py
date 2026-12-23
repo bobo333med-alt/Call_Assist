@@ -14,6 +14,28 @@ log = logging.getLogger("call-assist")
 app = FastAPI(title="Call-Assist API", version="2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+@app.middleware("http")
+async def transcribe_ingress_diagnostics(request, call_next):
+    if request.url.path == "/transcribe" and request.method == "POST":
+        started = time.monotonic()
+        log.info(
+            "TRANSCRIBE ingress content_length=%s content_type=%s origin=%s",
+            request.headers.get("content-length", "unknown"),
+            request.headers.get("content-type", "unknown"),
+            request.headers.get("origin", "none"),
+        )
+        try:
+            response = await call_next(request)
+            log.info(
+                "TRANSCRIBE response status=%s elapsed=%.2fs",
+                response.status_code, time.monotonic() - started
+            )
+            return response
+        except Exception:
+            log.exception("TRANSCRIBE ingress failed elapsed=%.2fs", time.monotonic() - started)
+            raise
+    return await call_next(request)
+
 GROQ_BASE = "https://api.groq.com/openai/v1"
 LANG_NAMES = {"ar":"Arabic","fr":"French","en":"English","de":"German","tr":"Turkish","it":"Italian","zh":"Chinese","ru":"Russian","es":"Spanish","pt":"Portuguese","nl":"Dutch","ja":"Japanese","ko":"Korean"}
 TRANS_CACHE = {}
