@@ -1,0 +1,49 @@
+name: Live Messenger transcription smoke test
+
+on:
+  push:
+    branches:
+      - "fix/**"
+    paths:
+      - ".github/workflows/test-live-messenger.yml"
+  workflow_dispatch:
+
+jobs:
+  live-messenger-transcribe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download public speech sample
+        run: |
+          curl -L --fail --retry 2 \
+            https://raw.githubusercontent.com/openai/whisper/main/tests/jfk.flac \
+            -o sample.flac
+          test -s sample.flac
+          test "$(stat -c%s sample.flac)" -gt 1000
+
+      - name: POST audio to the live Messenger endpoint
+        run: |
+          code=$(curl --silent --show-error --output response.json --write-out "%{http_code}" \
+            --max-time 150 \
+            -X POST "https://call-assist-ibj6.onrender.com/messenger/transcribe" \
+            -F "file=@sample.flac;type=audio/flac" \
+            -F "target_lang=en" \
+            -F "language=en" \
+            -F "duration_ms=0")
+          echo "HTTP status: $code"
+          cat response.json
+          test "$code" = "200"
+
+      - name: Verify transcription result
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("response.json").read_text())
+          assert data.get("reason") == "ok", f"Unexpected response: {data}"
+          assert data.get("original", "").strip(), f"Empty transcription: {data}"
+          assert data.get("translated", "").strip(), f"Empty output: {data}"
+          print("PASS: Messenger endpoint accepted audio and returned transcription.")
+          print("Detected source:", data.get("source_lang"))
+          print("Transcription:", data["original"])
+          PY
