@@ -640,6 +640,7 @@ let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, cu
 let myLang = 'ar'; // Account / call speaking language
 let myListenLang = 'ar'; // Face-to-Face call listening language
 let chatSourceLang = 'ar'; // Messenger language snapshot
+let callSourceLang = 'ar'; // Face-to-Face call language, independent of Messenger
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
 
 let localRecorder = null;
@@ -1682,7 +1683,7 @@ function stopPing() { if (pingInterval) { clearInterval(pingInterval); pingInter
 function connectWS(roomCode) {
   try { if (ws) ws.close(); } catch (e) {}
   ws = new WebSocket(BASE_SERVER_URL.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws/' + String(roomCode).toUpperCase());
-  ws.onopen = () => { try { ws.send(JSON.stringify({ type: 'join', name: myDisplayName(), lang: myLang, listen_lang: myListenLang })); } catch (e) {} startPing(); };
+  ws.onopen = () => { try { ws.send(JSON.stringify({ type: 'join', name: myDisplayName(), lang: callSourceLang, listen_lang: myListenLang })); } catch (e) {} startPing(); };
   ws.onmessage = (evt) => { try { handleWSMessage(JSON.parse(evt.data)); } catch (e) { console.warn('ws parse', e); } };
   ws.onerror = () => callStatus.textContent = '⚠️ خطأ في الاتصال';
   ws.onclose = () => {
@@ -1797,7 +1798,7 @@ async function startVideoCall(isCaller = false) {
 async function startCall(roomCode, friend, isCaller = false) {
   callIsCaller = isCaller;
   currentRoomCode = String(roomCode).toUpperCase();
-  myLang = langA.value || 'ar';
+  callSourceLang = langA.value || myLang || 'ar';
   shouldReconnect = true; hasJoinedOnce = false;
   _chLangPopulated = false;
   $('friendsOverlay').style.display = 'none';
@@ -1813,7 +1814,7 @@ async function startCall(roomCode, friend, isCaller = false) {
     callLangSelect.innerHTML = '';
     CHAT_LANGS.forEach(([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; callLangSelect.appendChild(o); });
   }
-  callLangSelect.value = myLang;
+  callLangSelect.value = callSourceLang;
   myListenLang = callLangSelect.value;
   connectWS(currentRoomCode);
 }
@@ -1850,7 +1851,7 @@ callCamBtn.addEventListener('click', () => {
 callLangSelect.addEventListener('change', () => {
   myListenLang = callLangSelect.value;
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'change_lang', lang: myLang, listen_lang: myListenLang }));
+    ws.send(JSON.stringify({ type: 'change_lang', lang: callSourceLang, listen_lang: myListenLang }));
   }
 });
 callTransBtn.addEventListener('click', () => {
@@ -1920,7 +1921,7 @@ async function transcribeRemoteChunk(blob, durationMs = 12000) {
   const formData = new FormData();
   const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
   formData.append('file', blob, 'remote-audio.' + ext);
-  // myLang هي لغة كلام المستخدم المحلي؛ نحتاج لغة الطرف الآخر كمصدر.
+  // callSourceLang هي لغة كلام المستخدم المحلي؛ Whisper يكتشف لغة الطرف الآخر تلقائياً.
   // يستعمل إعداد اللغة المقابل في واجهة Face-to-Face كأفضل قيمة افتراضية.
   // اترك لغة المصدر فارغة كي يكتشف Whisper لغة الطرف الآخر تلقائياً.
   formData.append('target_lang', myListenLang);
