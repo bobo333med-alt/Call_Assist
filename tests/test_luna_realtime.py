@@ -72,6 +72,12 @@ class FirebaseTokenVerificationTests(unittest.TestCase):
             with self.assertRaises(jwt.InvalidAudienceError):
                 asyncio.run(luna_realtime._verify_firebase_id_token(token))
 
+    def test_luna_language_matrix_keeps_arabic_target_only(self):
+        self.assertIn("fr", luna_realtime.SOURCE_LANGUAGES)
+        self.assertIn("fr", luna_realtime.TARGET_LANGUAGES)
+        self.assertNotIn("ar", luna_realtime.SOURCE_LANGUAGES)
+        self.assertIn("ar", luna_realtime.TARGET_LANGUAGES)
+
     def test_rejects_missing_token(self):
         with self.assertRaises(ValueError):
             asyncio.run(luna_realtime._verify_firebase_id_token(""))
