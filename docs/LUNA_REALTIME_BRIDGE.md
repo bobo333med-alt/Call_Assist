@@ -17,12 +17,12 @@ variable; it is never returned to the browser or written to logs.
    against Firebase project `chat-core-app`.
 3. Second text frame:
    ```json
-   {"type":"start","source_lang":"en","target_lang":"ar","enable_tts":true,"voice":"avery"}
+   {"type":"start","source_lang":"en","target_lang":"ar","enable_tts":true}
    ```
 4. Send binary frames containing mono 16 kHz PCM16 little-endian audio. Each
    frame must be even-length and no larger than 32,000 bytes (one second).
 5. Send the text frame `{"action":"finish"}` when the utterance/session ends.
-6. The server relays Luna text events unchanged and relays binary speech frames
+6. The server starts Luna v3 in speaker-clone TTS mode (no preset voice ID is assumed), relays Luna text events unchanged and relays binary speech frames
    unchanged. A speech metadata JSON event is followed by its binary float32
    audio frame, as defined by Luna v3. The client must preserve this ordering.
 
