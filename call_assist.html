@@ -1289,7 +1289,7 @@ function renderChatMsgs() {
       if (m.type === 'voice' && !mine && m.translated && !seenIncomingVoiceIds.has(m.id)) {
         seenIncomingVoiceIds.add(m.id);
         // النطق للرسائل الصوتية المترجمة فقط؛ لا نرسل ولا نشغّل التسجيل الأصلي.
-        setTimeout(() => { if (chatOpenWith && currentUser) speak(m.translated, m.targetLang || myLang); }, 80);
+        setTimeout(() => { if (chatOpenWith && currentUser) speakMessenger(m.translated, m.targetLang || myLang); }, 80);
       }
     }
     box.appendChild(div);
@@ -1568,6 +1568,52 @@ if ($('chMic')) {
 // ==========================================
 // Core Functions
 // ==========================================
+
+// Independent playback channels: Messenger and Face-to-Face calls never stop
+// or replace each other's audio element.
+const isolatedAudioPlayers = { messenger: null, call: null };
+const isolatedAudioIds = { messenger: 0, call: 0 };
+async function speakIsolated(text, lang, channel) {
+  if (!text || !Object.prototype.hasOwnProperty.call(isolatedAudioPlayers, channel)) return;
+  stopIsolatedAudio(channel);
+  const id = ++isolatedAudioIds[channel];
+  const cleaned = cleanTextForTTS(text);
+  if (!cleaned) return;
+  try {
+    const res = await fetch(TTS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: cleaned.slice(0, 4000), lang: lang || 'ar', voice: 'woman', session_id: SESSION_ID + ':' + channel })
+    });
+    if (!res.ok) throw new Error('tts ' + res.status);
+    if (id !== isolatedAudioIds[channel]) return;
+    const url = URL.createObjectURL(await res.blob());
+    const player = new Audio(url);
+    isolatedAudioPlayers[channel] = player;
+    const cleanup = () => {
+      URL.revokeObjectURL(url);
+      if (isolatedAudioPlayers[channel] === player) isolatedAudioPlayers[channel] = null;
+    };
+    player.onended = cleanup;
+    player.onerror = cleanup;
+    await player.play();
+  } catch (e) {
+    if (id === isolatedAudioIds[channel]) console.warn(channel + ' speech failed', e);
+  }
+}
+function stopIsolatedAudio(channel) {
+  if (!Object.prototype.hasOwnProperty.call(isolatedAudioPlayers, channel)) return;
+  isolatedAudioIds[channel]++;
+  const player = isolatedAudioPlayers[channel];
+  isolatedAudioPlayers[channel] = null;
+  if (player) {
+    try { player.pause(); player.currentTime = 0; } catch (e) {}
+    if (player.src && player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
+  }
+}
+function speakMessenger(text, lang) { return speakIsolated(text, lang, 'messenger'); }
+function speakCall(text, lang) { return speakIsolated(text, lang, 'call'); }
+
 async function speak(text, lang) {
   if (!text) return;
   stopAudio();
@@ -1671,7 +1717,7 @@ async function handleWSMessage(msg) {
     callTranslateBox.style.display = 'flex';
     callTransOriginal.textContent = msg.original || '';
     callTransTranslated.textContent = msg.translated;
-    speak(msg.translated, msg.target_lang || myListenLang);
+    speakCall(msg.translated, msg.target_lang || myListenLang);
     return;
   }
 }
@@ -1886,7 +1932,7 @@ async function transcribeRemoteChunk(blob, durationMs = 12000) {
   }
   callTransOriginal.textContent = data.original;
   callTransTranslated.textContent = translated;
-  speak(translated, myListenLang);
+  speakCall(translated, myListenLang);
 }
 
 function stopCallTranslation() {
@@ -1899,7 +1945,7 @@ function stopCallTranslation() {
   callRemoteVideo.muted = false; // الرجوع لصوت الهاتف الأصلي
   callTransBtn.classList.remove('active');
   callTranslateBox.style.display = 'none';
-  stopAudio(); // إيقاف أي جملة مترجمة ما زالت تعمل
+  stopIsolatedAudio('call'); // لا يوقف صوت Messenger
   callStatus.textContent = '📞 المكالمة عادية — الصوت الأصلي للطرف الآخر';
 }
 
