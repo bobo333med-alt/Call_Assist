@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import jwt
+from cryptography import x509
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
@@ -63,9 +64,10 @@ async def _verify_firebase_id_token(token: str) -> str:
     if not certificate:
         raise ValueError("Firebase signing certificate not found")
 
+    public_key = x509.load_pem_x509_certificate(certificate.encode("utf-8")).public_key()
     claims = jwt.decode(
         token,
-        certificate,
+        public_key,
         algorithms=["RS256"],
         audience=FIREBASE_PROJECT_ID,
         issuer=f"https://securetoken.google.com/{FIREBASE_PROJECT_ID}",
