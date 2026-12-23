@@ -26,7 +26,7 @@ FIREBASE_CERTS_URL = (
 LUNA_DEFAULT_URL = "wss://api.vuilabs.ai/v1/interpret/stream"
 MAX_PCM_FRAME_BYTES = 32_000  # 1 second of 16 kHz mono PCM16
 CERT_CACHE: dict[str, Any] = {"expires": 0.0, "certs": {}}
-LUNA_SLOTS = asyncio.Semaphore(3)
+LUNA_SLOTS = asyncio.Semaphore(2)
 
 
 async def _firebase_certificates() -> dict[str, str]:
@@ -125,11 +125,14 @@ async def luna_interpret(websocket: WebSocket) -> None:
             "source_lang": source,
             "target_lang": target,
             "enable_tts": enable_tts,
+            "enable_vad": False,
         }
         if enable_tts:
+            # Clone mode uses the incoming speaker audio and avoids assuming
+            # that a preset voice ID exists for every target language.
             start_payload.update({
-                "voice_mode": "preset",
-                "voice": str(start.get("voice", "avery"))[:64],
+                "tts_backend": "lunasi-tts",
+                "voice_mode": "clone",
             })
 
         async with LUNA_SLOTS:
