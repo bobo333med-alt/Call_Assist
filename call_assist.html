@@ -38,9 +38,14 @@ body {
 
 #authOverlay {
   position: fixed; inset: 0; background: transparent; display: flex;
-  flex-direction: column; align-items: center; justify-content: center;
-  z-index: 9999999; padding: 20px; overflow-y: auto;
+  flex-direction: column; align-items: center; justify-content: flex-start;
+  z-index: 9999999; padding: max(76px, env(safe-area-inset-top) + 56px) 16px max(24px, env(safe-area-inset-bottom)); overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
+#authOverlay .auth-box { flex: 0 0 auto; margin: 0 auto; width: min(100%, 430px); }
+#authOverlay .auth-input, #authOverlay .auth-btn, #authOverlay .social-btn { min-width: 0; }
+#authOverlay .auth-lang-switch { position: fixed; top: max(12px, env(safe-area-inset-top)); inset-inline-end: 14px; z-index: 2; }
+@media(max-height:700px){ #authOverlay{padding-top:68px;padding-bottom:18px} #authOverlay .auth-box{padding:20px 16px} #authOverlay .auth-box h2{margin-bottom:12px} #authOverlay .divider{margin:12px 0} }
 .auth-lang-switch {
   position: absolute; top: 20px; right: 20px; display: flex; gap: 8px;
   background: var(--glass-bg); padding: 5px; border-radius: 12px;
@@ -190,8 +195,6 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 #mediaBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); color: #ffffff; order: 2; font-size: 24px; width: 38px; height: 38px; padding-bottom: 2px; font-weight: normal; }
 #sendBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); order: 4; color: #fff; }
 #sendBtn svg { width: 20px; height: 20px; fill: white; transform: translateX(-2px) translateY(2px); }
-#stopAudioBtn { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; outline: none; }
-#stopAudioBtn svg { fill: #2d3748; width: 14px; height: 14px; }
 #status { text-align: center; font-size: 13px; color: #00f0ff; margin-top: 6px; min-height: 18px; font-weight: bold; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
 
 .extra-controls { display: flex; gap: 8px; margin-bottom: 10px; justify-content: center; flex-wrap: wrap; width: 100%; padding: 0 5px; align-items: center; }
@@ -234,6 +237,8 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 #chMic { background: #10b981; border-radius: 50%; width: 46px; height: 46px; border: none; color: white; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(16,185,129,0.3); transition: 0.2s; }
 #chTranslateToggle { min-width:44px; height:44px; border:0; border-radius:12px; background:#475569; color:#fff; cursor:pointer; }
 #chTranslateToggle.active { background:#059669; box-shadow:0 0 0 2px rgba(16,185,129,.35); }
+#chAudioToggle { min-width:40px; height:44px; border:0; border-radius:12px; background:#475569; color:#fff; cursor:pointer; }
+#chAudioToggle.active { background:#0f766e; box-shadow:0 0 0 2px rgba(45,212,191,.35); }
 #chMic.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239,68,68,0.6); }
 #chBack { background: rgba(255,255,255,0.1); border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); padding: 8px 12px; }
 
@@ -336,10 +341,10 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
 
 <div class="overlay" id="landingOverlay" style="display:none;">
   <h1>🌐 Chat-Core</h1>
-  <p style="color:rgba(255,255,255,0.6); font-size:14px; margin-bottom:15px;">اختر وضع التشغيل</p>
-  <button class="mode-btn" id="btnLocal"><span>🌐 Face-to-Face</span></button>
+  <p id="landingSubtitle" style="color:rgba(255,255,255,0.6); font-size:14px; margin-bottom:15px;">اختر وضع التشغيل</p>
+  <button class="mode-btn" id="btnLocal"><span id="btnLocalLabel">🌐 Face-to-Face</span></button>
   <button class="mode-btn" id="btnFriends"><span>👥 <span id="btnFriendsLabel">الأصدقاء</span></span><span id="friendsBadge" style="display:none; position:absolute; top:-6px; right:-6px; min-width:24px; height:24px; border-radius:12px; background:#ef4444; font-size:12px; line-height:24px; text-align:center; padding:0 6px; box-shadow:0 0 10px rgba(239,68,68,0.5);">0</span></button>
-  <button class="mode-btn" id="btnLogout"><span>🚪 تسجيل الخروج</span></button>
+  <button class="mode-btn" id="btnLogout"><span id="btnLogoutLabel">🚪 تسجيل الخروج</span></button>
 </div>
 
 <div class="overlay" id="friendsOverlay" style="display:none;">
@@ -376,9 +381,10 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
   <div id="chStatus" style="min-height:16px; font-size:12px; color:#fbbf24; width:100%; max-width:420px; text-align:center; font-weight:bold;"></div>
   <div style="display:flex; gap:10px; width:100%; max-width:420px; flex-shrink:0; padding-bottom:env(safe-area-inset-bottom);">
     <input type="text" id="chInput" maxlength="2000" style="flex:1;">
-    <button id="chTranslateToggle" class="call-btn translate" type="button" title="تشغيل/إيقاف الترجمة" aria-pressed="false">🌐</button>
+    <button id="chTranslateToggle" class="call-btn translate" type="button" title="تشغيل/إيقاف ترجمة كلامك" aria-pressed="false">🌐</button>
+    <button id="chAudioToggle" type="button" title="تفعيل سماع الترجمة الصوتية الواردة" aria-pressed="false">🔊</button>
     <button id="chAttach" type="button" title="إرسال صورة أو فيديو أو ملف" style="width:44px;height:44px;border:0;border-radius:12px;background:#475569;color:#fff;font-size:20px;">📎</button>
-    <input id="chFileInput" type="file" accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.odt,.ods" multiple hidden>
+    <input id="chFileInput" type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.odt,.ods,.mp3,.m4a,.wav,.ogg,.webm" multiple hidden>
     <button id="chMic" title="ابدأ التسجيل ثم اضغط ثانية للإرسال">🎤</button>
     <button id="chSend">➤</button>
   </div>
@@ -454,20 +460,19 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
 
 <div class="chat-container" id="chatContainer" style="display:none;">
   <div id="chat"></div>
+  <div id="imagePreviewContainer">
+    <img id="imagePreview" src="" alt="Preview">
+    <button id="cancelImageBtn">✕</button>
+  </div>
   <button id="clearBtn" title="Clear Chat"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
 </div>
 
-<div id="imagePreviewContainer">
-  <img id="imagePreview" src="" alt="Preview">
-  <button id="cancelImageBtn">✕</button>
-</div>
 
 <div class="row" id="inputRow" style="display:none;">
   <button class="btn" id="musicBtn" title="Music">🎵</button>
   <button class="btn" id="mediaBtn" title="Media">+</button>
   <div style="flex: 1; position: relative; display: flex; align-items: center; order: 3;">
-    <input type="text" id="textInput" placeholder="Type..." style="width: 100%; order: 0;" />
-    <button id="stopAudioBtn" title="Stop Audio"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+    <input type="text" id="textInput" placeholder="Type..." dir="auto" style="width: 100%; order: 0; text-align: start;" />
   </div>
   <button class="btn" id="sendBtn" title="Send"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
 </div>
@@ -502,7 +507,8 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const firebaseStorage = firebase.storage();
 
-let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
+let isLoginMode = true, currentUser = null, currentAuthLang = (localStorage.getItem('authLang') || 'ar');
+if (!['ar','fr','en'].includes(currentAuthLang)) currentAuthLang = 'ar';
 
 const AUTH_TRANS = {
   'ar': { loginTitle: 'تسجيل الدخول', registerTitle: 'إنشاء حساب جديد', email: 'البريد الإلكتروني', pass: 'كلمة المرور', btnLogin: 'دخول', btnRegister: 'تسجيل', toggleToReg: 'إنشاء حساب جديد', toggleToLogin: 'لديك حساب بالفعل؟ سجل دخولك', or: 'أو', google: 'تسجيل الدخول بواسطة Google', github: 'تسجيل الدخول بواسطة GitHub', twitter: 'تسجيل الدخول بواسطة X' },
@@ -528,9 +534,28 @@ function changeAuthLang(lang) {
   document.getElementById('btnAuthGoogle').textContent = '🌐 ' + t.google;
   document.getElementById('btnAuthGithub').textContent = '🐙 ' + t.github;
   document.getElementById('btnAuthTwitter').textContent = '🐦 ' + t.twitter;
+  const landing = {
+    ar: { subtitle: 'اختر وضع التشغيل', face: '🌐 Face-to-Face', logout: '🚪 تسجيل الخروج' },
+    fr: { subtitle: 'Choisissez un mode', face: '🌐 Face-à-Face', logout: '🚪 Déconnexion' },
+    en: { subtitle: 'Choose a mode', face: '🌐 Face-to-Face', logout: '🚪 Log out' }
+  }[lang];
+  const sub = document.getElementById('landingSubtitle'); if (sub) sub.textContent = landing.subtitle;
+  const face = document.getElementById('btnLocalLabel'); if (face) face.textContent = landing.face;
+  const logout = document.getElementById('btnLogoutLabel'); if (logout) logout.textContent = landing.logout;
+  document.getElementById('authOverlay').style.direction = lang === 'ar' ? 'rtl' : 'ltr';
 }
 function toggleAuthMode() { isLoginMode = !isLoginMode; changeAuthLang(currentAuthLang); document.getElementById('authError').textContent = ''; }
-function showAuthError(msg) { document.getElementById('authError').textContent = msg; }
+function showAuthError(msg) {
+  const code = String(msg || '');
+  if (code.includes('unauthorized-domain')) {
+    const messages = {
+      ar: 'هذا النطاق غير مضاف إلى النطاقات المسموح بها في Firebase. أضف call-assist-ibj6.onrender.com من إعدادات Authentication.',
+      fr: 'Ce domaine doit être autorisé dans Firebase Authentication. Ajoutez call-assist-ibj6.onrender.com aux domaines autorisés.',
+      en: 'This domain is not authorized in Firebase Authentication. Add call-assist-ibj6.onrender.com to Authorized domains.'
+    };
+    document.getElementById('authError').textContent = messages[currentAuthLang];
+  } else document.getElementById('authError').textContent = code;
+}
 function handleEmailAuth() {
   const email = document.getElementById('authEmail').value;
   const password = document.getElementById('authPassword').value;
@@ -544,6 +569,7 @@ function loginWithGithub() { const p = new firebase.auth.GithubAuthProvider(); a
 function loginWithTwitter() { const p = new firebase.auth.TwitterAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
 function logoutUser() { auth.signOut().then(() => { window.location.reload(); }); }
 auth.getRedirectResult().then((r) => { if (r.credential) console.log("redirect ok"); }).catch((e) => showAuthError(e.message));
+changeAuthLang(currentAuthLang);
 auth.onAuthStateChanged(user => {
   const authOverlay = document.getElementById('authOverlay');
   const landingOverlay = document.getElementById('landingOverlay');
@@ -562,10 +588,11 @@ auth.onAuthStateChanged(user => {
 const savedLang = localStorage.getItem('authLang') || 'ar';
 changeAuthLang(savedLang);
 
-const BASE_SERVER_URL = "https://chat-core-tts.onrender.com";
+const BASE_SERVER_URL = "https://call-assist-ibj6.onrender.com";
 const SERVER_URL = BASE_SERVER_URL + "/chat";
 const TTS_URL = BASE_SERVER_URL + "/tts";
 const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
+const MESSENGER_TRANSCRIBE_URL = BASE_SERVER_URL + "/messenger/transcribe";
 const REQUEST_TIMEOUT_MS = 60000;
 const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
@@ -585,7 +612,7 @@ function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cor
 wakeServer();
 
 const $ = id => document.getElementById(id);
-const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn'), stopAudioBtn = $('stopAudioBtn');
+const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn');
 const micA = $('micA'), micB = $('micB');
 const langA = $('langA'), langB = $('langB');
 const clearBtn = $('clearBtn'), statusEl = $('status');
@@ -611,7 +638,7 @@ $('btnLogout').addEventListener('click', logoutUser);
 let appMode = 'none';
 let chatHistory = [], isSending = false, isCompressing = false;
 let isTranslatorMode = false;
-let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
+let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false, currentSpeechText = "";
 let myLang = 'ar'; // Speaking language
 let myListenLang = 'ar'; // Listening language
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
@@ -708,7 +735,8 @@ function addMsg(text, className, lang, imageBase64 = null) {
     div.addEventListener('click', () => {
       if (isSending || appMode !== 'local') return;
       div.style.opacity = '0.5'; setTimeout(() => div.style.opacity = '1', 200);
-      if (isTranslatorMode) speak(text, lang || langA.value);
+      if (isBotTalking && currentSpeechText === cleanTextForTTS(text)) stopAudio();
+      else speak(text, lang || langA.value);
     });
   }
   chatEl.appendChild(div);
@@ -768,7 +796,6 @@ backBtn.addEventListener('click', async () => {
 avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
 closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
 clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; chatHistory = []; stopAudio(); addMsg('Chat cleared.', 'bot'); });
-stopAudioBtn.addEventListener('click', () => { stopAudio(); if (localRecorder && localRecorder.state === 'recording') localRecorder.stop(); });
 
 // ==========================================
 // FACE-TO-FACE
@@ -868,7 +895,11 @@ micB.addEventListener('click', () => toggleLocalMic('B'));
 
 sendBtn.addEventListener('click', () => {
   const t = inputEl.value.trim();
-  if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
+  if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value, attachedImageBase64); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; inputEl.dir = 'auto'; }
+});
+inputEl.addEventListener('input', () => {
+  const firstStrong = inputEl.value.match(/[\u0590-\u08FF]|[A-Za-z\u00C0-\u024F]/);
+  inputEl.dir = firstStrong && /[\u0590-\u08FF]/.test(firstStrong[0]) ? 'rtl' : 'ltr';
 });
 inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
 
@@ -888,7 +919,7 @@ async function ask(text, sourceLang, targetLang, speaker) {
   let userContent = finalText;
   if (attachedImageBase64) {
     userContent = [
-      { type: "text", text: finalText || "Analyze this image." },
+      { type: "text", text: finalText || `Read all visible text in this image and translate it into ${langNameFor(targetLang)}. Preserve the original line order. If there is no readable text, briefly describe the image in ${langNameFor(targetLang)}.` },
       { type: "image_url", image_url: { url: attachedImageBase64 } }
     ];
   }
@@ -949,8 +980,8 @@ videoUpload.addEventListener('change', async (e) => {
   formData.append('duration_ms', '10000');
   try {
     const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-    if (!res.ok) throw new Error('Server error');
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
     if (data.original) addMsg(data.original, 'user-b', 'AUTO');
     if (data.translated && data.translated !== data.original) addMsg(data.translated, 'bot', targetLang);
     setStatus('✅ تمت الترجمة بنجاح!');
@@ -1012,11 +1043,17 @@ let db = null, friendsReady = false, friendsInitPromise = null, friendsUnsubs = 
 let friendsCache = [], requestsCache = [], currentInvite = null, lastFriendsError = null;
 let chatsByFriend = {}, chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
 let chatTranslationEnabled = false;
+let chatAutoSpeakEnabled = false;
+let chatAudioContext = null;
+let chatAudioSource = null;
+let chatPlaybackQueue = Promise.resolve();
 let chatVoiceSendBusy = false;
+let chatVoiceQueue = Promise.resolve();
 let chatContinuousStream = null;
 let chatContinuousRecorder = null;
 let chatContinuousChunks = [];
 let chatContinuousSendRequested = false;
+let chatContinuousSegmentStartedAt = 0;
 let seenIncomingVoiceIds = new Set();
 let chatSnapshotInitialized = false;
 const CHAT_FILE_MAX_BYTES = 50 * 1024 * 1024;
@@ -1242,6 +1279,9 @@ function renderChatMsgs() {
       } else if (mime.startsWith('video/')) {
         const video = document.createElement('video'); video.src = m.fileUrl; video.controls = true; video.playsInline = true;
         video.style.cssText = 'display:block;max-width:min(260px,70vw);max-height:260px;border-radius:10px;'; div.appendChild(video);
+      } else if (mime.startsWith('audio/')) {
+        const audio = document.createElement('audio'); audio.src = m.fileUrl; audio.controls = true; audio.preload = 'metadata';
+        audio.style.cssText = 'display:block;width:min(260px,70vw);max-width:100%;margin-top:4px;'; div.appendChild(audio);
       }
       const link = document.createElement('a'); link.href = m.fileUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
       link.textContent = '📎 ' + (m.fileName || 'فتح الملف') + ' (' + formatFileSize(m.size || 0) + ')';
@@ -1253,9 +1293,8 @@ function renderChatMsgs() {
         translated.style.cssText = 'font-size:12px;opacity:.82;font-style:italic;margin-top:5px;white-space:pre-wrap;'; div.appendChild(translated);
       }
       if (m.type === 'voice' && !mine && m.translated && !seenIncomingVoiceIds.has(m.id)) {
-        seenIncomingVoiceIds.add(m.id);
-        // النطق للرسائل الصوتية المترجمة فقط؛ لا نرسل ولا نشغّل التسجيل الأصلي.
-        setTimeout(() => { if (chatOpenWith && currentUser) speak(m.translated, m.targetLang || myLang); }, 80);
+        if (chatAutoSpeakEnabled) queueChatTranslatedVoice(m);
+        else if ($('chStatus')) $('chStatus').textContent = '🔊 اضغط زر الصوت لتفعيل سماع الترجمة الواردة.';
       }
     }
     box.appendChild(div);
@@ -1267,6 +1306,62 @@ function formatFileSize(bytes) {
   const units = ['B','KB','MB','GB']; let n = bytes, i = 0;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
   return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+async function setChatAutoSpeakEnabled(enabled) {
+  const btn = $('chAudioToggle');
+  if (!enabled) {
+    chatAutoSpeakEnabled = false;
+    if (chatAudioSource) { try { chatAudioSource.stop(); } catch (e) {} chatAudioSource = null; }
+    if (chatAudioContext && chatAudioContext.state === 'running') { try { await chatAudioContext.suspend(); } catch (e) {} }
+    if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); btn.title = 'تفعيل سماع الترجمة الصوتية الواردة'; }
+    if ($('chStatus')) $('chStatus').textContent = 'تم إيقاف النطق التلقائي للترجمة الواردة.';
+    return;
+  }
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error('المتصفح لا يدعم تشغيل الصوت المتقدم');
+    if (!chatAudioContext) chatAudioContext = new AudioContextClass();
+    await chatAudioContext.resume();
+    // صوت صامت قصير داخل ضغطة المستخدم لفتح إذن تشغيل الصوت لاحقاً على الهاتف.
+    const silent = chatAudioContext.createBufferSource();
+    silent.buffer = chatAudioContext.createBuffer(1, 1, chatAudioContext.sampleRate);
+    silent.connect(chatAudioContext.destination); silent.start(0);
+    chatAutoSpeakEnabled = true;
+    if (btn) { btn.classList.add('active'); btn.setAttribute('aria-pressed','true'); btn.title = 'سماع الترجمة الصوتية مفعّل — اضغط لإيقافه'; }
+    if ($('chStatus')) $('chStatus').textContent = '🔊 تم تفعيل سماع الترجمة الواردة.';
+    chatMsgsCache.filter(m => m.type === 'voice' && m.from !== currentUser.uid && m.translated && !seenIncomingVoiceIds.has(m.id)).forEach(queueChatTranslatedVoice);
+  } catch (e) {
+    chatAutoSpeakEnabled = false;
+    if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); }
+    if ($('chStatus')) $('chStatus').textContent = '⚠️ تعذر تفعيل الصوت: ' + (e.message || e);
+  }
+}
+function queueChatTranslatedVoice(message) {
+  if (!chatAutoSpeakEnabled || !message || !message.id || seenIncomingVoiceIds.has(message.id)) return;
+  seenIncomingVoiceIds.add(message.id);
+  chatPlaybackQueue = chatPlaybackQueue.then(async () => {
+    if (!chatAutoSpeakEnabled) { seenIncomingVoiceIds.delete(message.id); return; }
+    try {
+      const text = cleanTextForTTS(message.translated || '');
+      if (!text) return;
+      const response = await fetch(TTS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 4000), lang: message.targetLang || myLang, voice: voiceSelect ? voiceSelect.value : 'woman', session_id: SESSION_ID }) });
+      if (!response.ok) throw new Error('TTS HTTP ' + response.status);
+      const bytes = await response.arrayBuffer();
+      if (!chatAutoSpeakEnabled) { seenIncomingVoiceIds.delete(message.id); return; }
+      if (chatAudioContext.state !== 'running') await chatAudioContext.resume();
+      const audioBuffer = await chatAudioContext.decodeAudioData(bytes.slice(0));
+      if (!chatAutoSpeakEnabled) { seenIncomingVoiceIds.delete(message.id); return; }
+      const source = chatAudioContext.createBufferSource();
+      source.buffer = audioBuffer; source.connect(chatAudioContext.destination); chatAudioSource = source;
+      await new Promise(resolve => {
+        source.onended = () => { if (chatAudioSource === source) chatAudioSource = null; resolve(); };
+        source.start(0);
+      });
+    } catch (e) {
+      seenIncomingVoiceIds.delete(message.id);
+      if ($('chStatus')) $('chStatus').textContent = '⚠️ تعذر تشغيل الترجمة الصوتية: ' + (e.message || e);
+    }
+  });
 }
 async function setChatTranslationEnabled(enabled) {
   const btn = $('chTranslateToggle');
@@ -1306,39 +1401,66 @@ function startChatContinuousSegment() {
   const recorder = new MediaRecorder(chatContinuousStream, { mimeType });
   chatContinuousRecorder = recorder;
   recorder.ondataavailable = e => { if (e.data && e.data.size) chatContinuousChunks.push(e.data); };
-  recorder.onerror = e => { console.error('Continuous voice recorder error', e); $('chStatus').textContent = '⚠️ حدث خطأ أثناء التسجيل.'; };
+  recorder.onerror = e => { console.error('Continuous voice recorder error', e); $('chStatus').textContent = '⚠️ حدث خطأ أثناء التسجيل؛ أوقفت وضع الترجمة لحماية الميكروفون.'; setChatTranslationEnabled(false); };
   recorder.onstop = () => {
     const chunks = chatContinuousChunks.slice();
     const shouldSend = chatContinuousSendRequested;
+    const durationMs = chatContinuousSegmentStartedAt ? Date.now() - chatContinuousSegmentStartedAt : 0;
     const type = recorder.mimeType || mimeType;
     chatContinuousRecorder = null; chatContinuousChunks = []; chatContinuousSendRequested = false;
-    if (window._chatContinuousMaxTimer) { clearTimeout(window._chatContinuousMaxTimer); window._chatContinuousMaxTimer = null; }
     if (chatTranslationEnabled && chatContinuousStream && chatContinuousStream.active) startChatContinuousSegment();
-    if (shouldSend && chunks.length) processChatVoiceSegment(new Blob(chunks, { type }));
+    if (shouldSend && chunks.length) processChatVoiceSegment(new Blob(chunks, { type }), durationMs);
   };
-  recorder.start();
-  window._chatContinuousMaxTimer = setTimeout(() => { if (chatTranslationEnabled && chatContinuousRecorder === recorder && recorder.state === 'recording') sendChatContinuousSegment(); }, 120000);
+  chatContinuousSegmentStartedAt = Date.now();
+  // لا نرسل المقطع تلقائياً بعد مدة ثابتة؛ المستخدم يحدد نهايته بزر الإرسال.
+  recorder.start(1000);
 }
-async function processChatVoiceSegment(blob) {
-  if (chatVoiceSendBusy) { $('chStatus').textContent = '⏳ انتظر انتهاء ترجمة المقطع السابق.'; return; }
-  if (!blob || blob.size < 1200) { $('chStatus').textContent = 'لم يتم التقاط كلام واضح بعد.'; return; }
-  chatVoiceSendBusy = true; $('chStatus').textContent = '⏳ جارٍ تحويل كلامك وترجمته...';
-  try {
-    const formData = new FormData();
-    const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-    formData.append('file', blob, 'friend-voice.' + ext);
-    formData.append('target_lang', $('chLang').value || 'en');
-    formData.append('language', '');
-    formData.append('duration_ms', '10000');
-    const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
-    const original = (data.original || '').trim(); const translated = (data.translated || '').trim();
-    if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
-    if (!translated || translated === original) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
-    await sendChatMessage(original, translated, 'voice');
-  } catch (e) { $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e); }
-  finally { chatVoiceSendBusy = false; }
+async function sendTranslatedVoiceToFriend(original, translated, friend, sender, targetLang) {
+  if (!db || !friend || !friend.uid || !sender || !sender.uid) throw new Error('تعذر تحديد المحادثة المستهدفة.');
+  const chatId = [sender.uid, friend.uid].sort().join('_');
+  const participants = [sender.uid, friend.uid].sort();
+  const now = Date.now();
+  await db.collection('chats').doc(chatId).set({ participants }, { merge: true });
+  await db.collection('chats').doc(chatId).collection('messages').add({
+    from: sender.uid, fromName: sender.name, text: original, translated,
+    fromLang: sender.lang, targetLang, type: 'voice', createdAt: now
+  });
+  await db.collection('chats').doc(chatId).set({
+    participants, lastMessage: '🎤 ' + translated, lastAt: now,
+    ['unread_' + friend.uid]: firebase.firestore.FieldValue.increment(1)
+  }, { merge: true });
+  if (chatOpenWith && chatOpenWith.uid === friend.uid && $('chStatus')) $('chStatus').textContent = '✅ أُرسلت الترجمة.';
+}
+function processChatVoiceSegment(blob, durationMs = 0) {
+  if (!blob || blob.size < 1000) { $('chStatus').textContent = '⚠️ المقطع قصير أو صامت جداً. تحدث لمدة ثانية على الأقل ثم أعد الإرسال.'; return Promise.resolve(); }
+  // ثبّت وجهة الإرسال واللغة عند ضغط زر الإرسال، حتى لا تنتقل رسالة متأخرة إلى محادثة أخرى.
+  const friendSnapshot = chatOpenWith ? { uid: chatOpenWith.uid } : null;
+  const senderSnapshot = currentUser ? { uid: currentUser.uid, name: myDisplayName(), lang: myLang } : null;
+  const targetLangSnapshot = $('chLang').value || 'en';
+  if (!friendSnapshot || !senderSnapshot) { $('chStatus').textContent = '⚠️ افتح محادثة صديق قبل إرسال المقطع.'; return Promise.resolve(); }
+  chatVoiceQueue = chatVoiceQueue.then(async () => {
+    chatVoiceSendBusy = true;
+    if ($('chStatus')) $('chStatus').textContent = '⏳ جارٍ تحويل وترجمة المقطع...';
+    try {
+      const formData = new FormData();
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+      formData.append('file', blob, 'friend-voice.' + ext);
+      formData.append('target_lang', targetLangSnapshot);
+      formData.append('language', (senderSnapshot.lang || '').toLowerCase());
+      formData.append('duration_ms', String(Math.max(0, durationMs)));
+      const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
+      const original = (data.original || '').trim();
+      const translated = (data.translated || '').trim();
+      if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
+      if (!translated) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
+      await sendTranslatedVoiceToFriend(original, translated, friendSnapshot, senderSnapshot, targetLangSnapshot);
+    } catch (e) {
+      $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e);
+    } finally { chatVoiceSendBusy = false; }
+  });
+  return chatVoiceQueue;
 }
 function sendChatContinuousSegment() {
   if (!chatTranslationEnabled || !chatContinuousRecorder || chatContinuousRecorder.state !== 'recording') return;
@@ -1392,7 +1514,7 @@ async function uploadChatFiles(fileList) {
   await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, chatOpenWith.uid].sort() }, { merge: true });
   for (const file of files) {
     if (file.size > CHAT_FILE_MAX_BYTES) { $('chStatus').textContent = '⚠️ الحد الأقصى لكل ملف 50 ميغابايت: ' + file.name; continue; }
-    if (!(file.type.startsWith('image/') || file.type.startsWith('video/') || /^(application|text)\//.test(file.type) || /\.(pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|odt|ods)$/i.test(file.name))) {
+    if (!(file.type.startsWith('image/') || file.type.startsWith('video/') || file.type.startsWith('audio/') || /^(application|text)\//.test(file.type) || /\.(pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|odt|ods|mp3|m4a|wav|ogg|webm|aac|flac)$/i.test(file.name))) {
       $('chStatus').textContent = '⚠️ نوع الملف غير مدعوم: ' + file.name; continue;
     }
     try {
@@ -1429,11 +1551,20 @@ if ($('chBack')) $('chBack').addEventListener('click', () => {
 });
 if ($('chSend')) $('chSend').addEventListener('click', () => sendChatMessage());
 if ($('chTranslateToggle')) $('chTranslateToggle').addEventListener('click', () => { if (chatTranslationEnabled) setChatTranslationEnabled(false); else setChatTranslationEnabled(true); });
+if ($('chAudioToggle')) $('chAudioToggle').addEventListener('click', () => setChatAutoSpeakEnabled(!chatAutoSpeakEnabled));
 if ($('chAttach')) $('chAttach').addEventListener('click', () => $('chFileInput').click());
 if ($('chFileInput')) $('chFileInput').addEventListener('change', e => { uploadChatFiles(e.target.files); e.target.value = ''; });
-if ($('chInput')) $('chInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
-});
+if ($('chInput')) {
+  $('chInput').addEventListener('input', () => {
+    const value = $('chInput').value || '';
+    const firstStrong = value.match(/[؀-ࣿ]|[A-Za-z]/);
+    $('chInput').dir = firstStrong && /[؀-ࣿ]/.test(firstStrong[0]) ? 'rtl' : 'ltr';
+    $('chInput').style.textAlign = $('chInput').dir === 'rtl' ? 'right' : 'left';
+  });
+  $('chInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
+  });
+}
 
 // Chat Voice Recording
 if ($('chMic')) {
@@ -1468,13 +1599,13 @@ if ($('chMic')) {
         formData.append('duration_ms', String(durationMs));
         
         try {
-          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+          const res = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
           if (res.ok) {
             const data = await res.json();
             if (data.original && data.original.length > 1) {
               const voiceText = chatTranslationEnabled ? data.original : data.original;
               const voiceTranslation = chatTranslationEnabled ? data.translated : '';
-              if (chatTranslationEnabled && (!voiceTranslation || voiceTranslation.trim() === voiceText.trim())) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
+              if (chatTranslationEnabled && !voiceTranslation) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
               await sendChatMessage(voiceText, voiceTranslation, 'voice');
             } else {
               $('chStatus').textContent = '⚠️ لم يتم التعرف على كلام.';
@@ -1505,6 +1636,7 @@ async function speak(text, lang) {
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
   const myId = ++currentSpeechId;
+  currentSpeechText = cleaned;
   isBotTalking = true; setAvatarState(true);
   try {
     const voice = voiceSelect ? voiceSelect.value : 'woman';
@@ -1534,6 +1666,7 @@ async function speak(text, lang) {
 }
 function stopAudio() {
   currentSpeechId++;
+  currentSpeechText = "";
   if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
   isBotTalking = false; setAvatarState(false);
