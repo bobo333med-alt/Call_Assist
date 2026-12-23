@@ -36,8 +36,11 @@ variable; it is never returned to the browser or written to logs.
 
 The bridge limits concurrent upstream sessions to three per worker, rejects
 oversized or malformed audio frames, and requires a valid Firebase ID token.
-The route is not a replacement for the existing `/transcribe` and
-`/messenger/transcribe` routes.
+Luna v3 supports Arabic (`ar`) as a **target** language but not as a source
+language in the current API language matrix. The bridge enforces the published
+source/target allowlists; Arabic-to-French/English must continue through another
+engine until a provider supports Arabic source audio. The route is not a
+replacement for the existing `/transcribe` and `/messenger/transcribe` routes.
 
 ## Current integration boundary
 
