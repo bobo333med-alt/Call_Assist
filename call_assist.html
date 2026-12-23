@@ -424,6 +424,9 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
         <option value="de">German</option><option value="tr">Turkish</option><option value="it">Italian</option>
         <option value="zh">Chinese</option><option value="ru">Russian</option><option value="es">Spanish</option>
         <option value="pt">Portuguese</option><option value="nl">Dutch</option><option value="no">Norwegian</option>
+        <option value="ja">Japanese</option><option value="ko">Korean</option><option value="ms">Malay</option>
+        <option value="yue">Cantonese</option><option value="id">Indonesian</option><option value="th">Thai</option>
+        <option value="vi">Vietnamese</option><option value="ur">Urdu</option><option value="sw">Swahili</option>
       </select>
       <button id="micB" class="mic-btn green" title="Talk">🎤</button>
     </div>
@@ -434,6 +437,9 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
         <option value="de">German</option><option value="tr">Turkish</option><option value="it">Italian</option>
         <option value="zh">Chinese</option><option value="ru">Russian</option><option value="es">Spanish</option>
         <option value="pt">Portuguese</option><option value="nl">Dutch</option><option value="no">Norwegian</option>
+        <option value="ja">Japanese</option><option value="ko">Korean</option><option value="ms">Malay</option>
+        <option value="yue">Cantonese</option><option value="id">Indonesian</option><option value="th">Thai</option>
+        <option value="vi">Vietnamese</option><option value="ur">Urdu</option><option value="sw">Swahili</option>
       </select>
       <button id="micA" class="mic-btn blue" title="Talk">🎤</button>
     </div>
@@ -751,8 +757,8 @@ function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
 }
-function langNameFor(code) { return { 'ar': 'Arabic', 'en': 'English', 'fr': 'French', 'de': 'German', 'tr': 'Turkish', 'it': 'Italian', 'zh': 'Chinese', 'ru': 'Russian', 'es': 'Spanish', 'pt': 'Portuguese', 'nl': 'Dutch', 'no': 'Norwegian' }[code] || 'English'; }
-function localeFor(code) { return { 'ar': 'ar', 'en': 'en-US', 'fr': 'fr-FR', 'de': 'de-DE', 'tr': 'tr-TR', 'it': 'it-IT', 'zh': 'zh-CN', 'ru': 'ru-RU', 'es': 'es-ES', 'pt': 'pt-PT', 'nl': 'nl-NL', 'no': 'no-NO' }[code] || 'en-US'; }
+function langNameFor(code) { return { 'ar': 'Arabic', 'en': 'English', 'fr': 'French', 'de': 'German', 'tr': 'Turkish', 'it': 'Italian', 'zh': 'Chinese', 'ru': 'Russian', 'es': 'Spanish', 'pt': 'Portuguese', 'nl': 'Dutch', 'no': 'Norwegian', 'ja': 'Japanese', 'ko': 'Korean', 'ms': 'Malay', 'yue': 'Cantonese', 'id': 'Indonesian', 'th': 'Thai', 'vi': 'Vietnamese', 'ur': 'Urdu', 'sw': 'Swahili' }[code] || 'English'; }
+function localeFor(code) { return { 'ar': 'ar', 'en': 'en-US', 'fr': 'fr-FR', 'de': 'de-DE', 'tr': 'tr-TR', 'it': 'it-IT', 'zh': 'zh-CN', 'ru': 'ru-RU', 'es': 'es-ES', 'pt': 'pt-PT', 'nl': 'nl-NL', 'no': 'no-NO', 'ja': 'ja-JP', 'ko': 'ko-KR', 'ms': 'ms-MY', 'yue': 'yue-HK', 'id': 'id-ID', 'th': 'th-TH', 'vi': 'vi-VN', 'ur': 'ur-PK', 'sw': 'sw-KE' }[code] || 'en-US'; }
 function cleanTextForTTS(text) { if (!text) return ""; return text.replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1F018}-\u{1F270}\u{238C}-\u{2454}\u{20D0}-\u{20FF}\u{FE0F}]/gu, '').replace(/[*_#`~|\\\/<>()\[\]{}«»"']/g, ' ').replace(/\s+/g, ' ').trim(); }
 function compressImage(base64Str, maxWidth = 800, quality = 0.7) {
   return new Promise((resolve) => {
@@ -1216,7 +1222,13 @@ renderPlaylist();
 // ==========================================
 // Friends Chat
 // ==========================================
-const CHAT_LANGS = [['ar','🇹🇳 العربية'],['fr','🇫🇷 Français'],['en','🇬🇧 English'],['de','🇩🇪 Deutsch'],['tr','🇹🇷 Türkçe'],['it','🇮🇹 Italiano'],['zh','🇨🇳 中文'],['ru','🇷🇺 Русский'],['es','🇪🇸 Español'],['pt','🇵🇹 Português'],['nl','🇳🇱 Nederlands'],['no','🇳🇴 Norsk']];
+const CHAT_LANGS = [
+  ['ar','🇹🇳 العربية'],['fr','🇫🇷 Français'],['en','🇬🇧 English'],['de','🇩🇪 Deutsch'],['tr','🇹🇷 Türkçe'],
+  ['it','🇮🇹 Italiano'],['zh','🇨🇳 中文'],['ru','🇷🇺 Русский'],['es','🇪🇸 Español'],['pt','🇵🇹 Português'],
+  ['nl','🇳🇱 Nederlands'],['no','🇳🇴 Norsk'],['ja','🇯🇵 日本語'],['ko','🇰🇷 한국어'],['ms','🇲🇾 Bahasa Melayu'],
+  ['yue','🇭🇰 廣東話'],['id','🇮🇩 Bahasa Indonesia'],['th','🇹🇭 ไทย'],['vi','🇻🇳 Tiếng Việt'],
+  ['ur','🇵🇰 اردو'],['sw','🇰🇪 Kiswahili']
+];
 function populateChLang() {
   if (_chLangPopulated) return;
   const chLang = $('chLang');
