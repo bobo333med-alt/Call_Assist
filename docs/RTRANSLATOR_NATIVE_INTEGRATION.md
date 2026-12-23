@@ -39,6 +39,10 @@ a completed integration.
 5. Build arm64 APKs, test model download/resume, microphone permissions,
    Bluetooth routing, thermal/RAM use, and real two-device conversation.
 
+## Language and licensing checks
+
+The upstream README lists both Arabic and French among its supported languages, so this is the more promising offline path for the Arabic/French pair. The source repository is Apache-2.0, but its README also identifies third-party model/library components with separate terms (including an older NLLB model marked non-commercial). RTranslator 3.0 changes the model choices; every selected model and bundled dependency must be audited individually before any commercial release. Do not infer that every downloadable model is Apache-2.0 merely because the app source is.
+
 ## Important upstream constraints
 
 - The upstream native build currently sets `abiFilters 'arm64-v8a'`; other
