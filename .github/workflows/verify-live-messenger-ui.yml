@@ -1,0 +1,34 @@
+name: Verify deployed Messenger UI and translated audio
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-live-messenger-ui.yml"
+
+jobs:
+  verify-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify the deployed Messenger interface
+        run: |
+          curl -L --fail --retry 2 "https://call-assist-ibj6.onrender.com/call_assist.html" -o page.html
+          grep -q 'id="chAudioToggle"' page.html
+          grep -q 'function queueChatTranslatedVoice' page.html
+          grep -q 'MESSENGER_TRANSCRIBE_URL' page.html
+          echo "PASS: the deployed Messenger UI includes the new translated-audio playback control."
+
+      - name: Verify Arabic text-to-speech returns playable audio
+        run: |
+          code=$(curl --silent --show-error --output speech.mp3 --write-out "%{http_code}" \
+            --max-time 90 \
+            -X POST "https://call-assist-ibj6.onrender.com/tts" \
+            -H "Content-Type: application/json" \
+            -d '{"text":"مرحبا، تم اختبار الصوت المترجم بنجاح.","lang":"ar","voice":"woman"}')
+          echo "HTTP status: $code"
+          test "$code" = "200"
+          test -s speech.mp3
+          test "$(stat -c%s speech.mp3)" -gt 1000
+          file speech.mp3
+          echo "PASS: TTS generated a non-empty Arabic audio file."
