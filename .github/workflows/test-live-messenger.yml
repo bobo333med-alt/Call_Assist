@@ -1,4 +1,4 @@
-name: Live Messenger transcription smoke test
+name: Live Messenger transcription and translation smoke test
 
 on:
   push:
@@ -21,29 +21,33 @@ jobs:
           test -s sample.flac
           test "$(stat -c%s sample.flac)" -gt 1000
 
-      - name: POST audio to the live Messenger endpoint
+      - name: POST audio to the live Messenger endpoint and translate to Arabic
         run: |
           code=$(curl --silent --show-error --output response.json --write-out "%{http_code}" \
             --max-time 150 \
             -X POST "https://call-assist-ibj6.onrender.com/messenger/transcribe" \
             -F "file=@sample.flac;type=audio/flac" \
-            -F "target_lang=en" \
+            -F "target_lang=ar" \
             -F "language=en" \
             -F "duration_ms=0")
           echo "HTTP status: $code"
           cat response.json
           test "$code" = "200"
 
-      - name: Verify transcription result
+      - name: Verify transcription and Arabic translation
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
           data = json.loads(Path("response.json").read_text())
           assert data.get("reason") == "ok", f"Unexpected response: {data}"
-          assert data.get("original", "").strip(), f"Empty transcription: {data}"
-          assert data.get("translated", "").strip(), f"Empty output: {data}"
-          print("PASS: Messenger endpoint accepted audio and returned transcription.")
+          original = data.get("original", "").strip()
+          translated = data.get("translated", "").strip()
+          assert original, f"Empty transcription: {data}"
+          assert translated, f"Empty translation: {data}"
+          assert any("\u0600" <= ch <= "\u06ff" for ch in translated), f"Arabic output not detected: {translated}"
+          print("PASS: Messenger audio was transcribed and translated into Arabic.")
           print("Detected source:", data.get("source_lang"))
-          print("Transcription:", data["original"])
+          print("Original:", original)
+          print("Arabic translation:", translated)
           PY
