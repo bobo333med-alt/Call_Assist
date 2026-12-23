@@ -12,8 +12,10 @@ class LanguageCoverageTests(unittest.TestCase):
         for node in ast.walk(tree):
             if isinstance(node, ast.Assign):
                 for target in node.targets:
-                    if isinstance(target, ast.Name) and target.id in {"LANG_NAMES", "WHISPER_LANG_CODES"}:
+                    if isinstance(target, ast.Name) and target.id == "LANG_NAMES":
                         cls.assignments[target.id] = ast.literal_eval(node.value)
+                    elif isinstance(target, ast.Name) and target.id == "WHISPER_LANG_CODES":
+                        cls.assignments[target.id] = set(ast.literal_eval(node.value.args[0]))
             if isinstance(node, ast.FunctionDef) and node.name == "tts_endpoint":
                 for child in ast.walk(node):
                     if isinstance(child, ast.Assign):
