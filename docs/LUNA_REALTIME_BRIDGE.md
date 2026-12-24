@@ -34,25 +34,27 @@ variable; it is never returned to the browser or written to logs.
   `wss://api.vuilabs.ai/v1/interpret/stream`.
 - `FIREBASE_PROJECT_ID`: optional; defaults to `chat-core-app`.
 
-The bridge limits concurrent upstream sessions to three per worker, rejects
+The bridge limits concurrent upstream sessions to two per worker, rejects
 oversized or malformed audio frames, and requires a valid Firebase ID token.
 Luna v3 supports Arabic (`ar`) as a **target** language but not as a source
 language in the current API language matrix. The bridge enforces the published
 source/target allowlists; Arabic-to-French/English must continue through another
-engine until a provider supports Arabic source audio. For Messenger, the client now checks `/health/luna` and uses this bridge for
-supported language pairs when the server-side key is configured. It separately
-uses the existing Messenger transcription route to retain the original source
-transcript, then stores Luna's translated text through the existing chat flow.
+engine until a provider supports Arabic source audio. For Messenger, the client checks `/health/luna` and uses this bridge for supported
+language pairs when the server-side key is configured. Each recorded voice segment
+is converted to PCM16 and streamed over the authenticated WebSocket. The source
+transcript is obtained through the existing Messenger transcription route at the
+same time Luna translates the segment, so the two provider waits run concurrently
+rather than sequentially. If Luna fails, the already-obtained transcript is sent
+to the existing Groq `/translate` route; the audio is not uploaded a second time.
 Incoming translated voice continues to use Chat-Core's existing `/tts` playback
-queue; the Luna binary TTS stream is disabled in this Messenger path to avoid
-paying for a second speech synthesis output. The bridge is not a replacement
-for the existing `/transcribe` and `/messenger/transcribe` routes.
+queue; Luna's binary TTS is disabled in this Messenger path to avoid duplicate
+speech synthesis.
 
 ## Current integration boundary
 
-This commit adds the authenticated provider transport. The current Chat-Core
-frontend still uses its existing Messenger segment transcription flow; a
-separate UI/audio-capture change is required to stream PCM16 frames to this
-WebSocket and play the returned translated audio. Do not label Messenger as
-Luna-powered until that client path is implemented and tested with a live
-provider session and two signed-in devices.
+This is segment-based streaming after the user finishes a voice segment; it is not
+yet continuous live microphone interpretation while the user is speaking. A
+separate AudioWorklet/PCM capture path is still required for true live streaming.
+The client has not yet been verified with a live Luna provider session and two
+signed-in devices. Do not claim live call translation is complete until those
+tests pass. The bridge does not replace `/transcribe` or `/messenger/transcribe`.
