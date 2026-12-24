@@ -1,4 +1,5 @@
 import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess, re
+import httpx
 from typing import Optional, Dict
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,6 +47,35 @@ SESSIONS = {}
 # Groq Whisper free-tier allows 10 requests/minute. Serialize calls and leave headroom.
 _whisper_request_lock = asyncio.Lock()
 _whisper_last_request_at = 0.0
+
+async def deepgram_transcribe(audio_path: str, language: str = ""):
+    """Transcribe audio with Deepgram Nova-3. Returns (text, detected_language)."""
+    key = os.getenv("DEEPGRAM_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("DEEPGRAM_API_KEY is not configured")
+    params = {"model": os.getenv("DEEPGRAM_MODEL", "nova-3"), "smart_format": "true", "punctuate": "true"}
+    if language and language.lower() in WHISPER_LANG_CODES:
+        params["language"] = language.lower()
+    else:
+        params["detect_language"] = "true"
+    with open(audio_path, "rb") as audio:
+        payload = audio.read()
+    if not payload:
+        raise RuntimeError("Audio payload is empty")
+    headers = {"Authorization": f"Token {key}", "Content-Type": "application/octet-stream"}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
+        response = await client.post("https://api.deepgram.com/v1/listen", params=params, headers=headers, content=payload)
+        if response.status_code >= 400:
+            raise RuntimeError(f"Deepgram HTTP {response.status_code}: {response.text[:220]}")
+        body = response.json()
+    channels = body.get("results", {}).get("channels", [])
+    alternatives = channels[0].get("alternatives", []) if channels else []
+    transcript = (alternatives[0].get("transcript", "") if alternatives else "").strip()
+    detected = (channels[0].get("detected_language", "") if channels else "") or language or ""
+    detected = detected.lower()
+    aliases = {"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue","russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"}
+    return transcript, aliases.get(detected, detected)
+
 
 async def groq_whisper_create(client, args, max_attempts=3):
     global _whisper_last_request_at
@@ -200,7 +230,8 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
     log.info("TRANSCRIBE upload_read bytes=%d elapsed=%.2fs", len(data), time.monotonic()-started)
     if len(data)>25*1024*1024: raise HTTPException(413,"حجم الملف يتجاوز 25MB")
     if len(data)<1000: return {"original":"","translated":"","reason":"too_small"}
-    if not os.getenv("GROQ_API_KEY"): raise HTTPException(503,"GROQ_API_KEY غير مضبوط في Render")
+    if not os.getenv("DEEPGRAM_API_KEY") and not os.getenv("GROQ_API_KEY"):
+        raise HTTPException(503,"يجب ضبط DEEPGRAM_API_KEY أو GROQ_API_KEY في Render")
     source_path=None
     audio_path=None
     try:
@@ -216,29 +247,44 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
                 raise HTTPException(422,"تعذر استخراج الصوت من الفيديو. "+detail[-250:])
         else:
             audio_path=source_path
-        log.info("TRANSCRIBE whisper_start bytes=%d", os.path.getsize(audio_path))
-        client=AsyncOpenAI(base_url=GROQ_BASE,api_key=os.getenv("GROQ_API_KEY"),timeout=120)
-        with open(audio_path,"rb") as audio:
-            args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
-            if language and language.lower() in WHISPER_LANG_CODES: args["language"]=language.lower()
+        log.info("TRANSCRIBE stt_start bytes=%d", os.path.getsize(audio_path))
+        original = ""
+        src = (language or "").lower()
+        deepgram_error = None
+        if os.getenv("DEEPGRAM_API_KEY"):
             try:
-                result=await groq_whisper_create(client,args,max_attempts=2)
-            except Exception as primary_error:
-                status=getattr(primary_error,"status_code",None)
-                message=str(primary_error).lower()
-                is_rate_limited=(status==429 or "429" in message or "rate limit" in message)
-                if not is_rate_limited:
-                    raise
-                log.warning("Groq whisper-large-v3 quota/limit reached; trying whisper-large-v3-turbo")
-                audio.seek(0)
-                args["model"]="whisper-large-v3-turbo"
-                result=await groq_whisper_create(client,args,max_attempts=3)
-                log.info("TRANSCRIBE turbo_fallback_success")
-        log.info("TRANSCRIBE whisper_done elapsed=%.2fs", time.monotonic()-started)
-        original=(getattr(result,"text","") or "").strip()
-        detected=(getattr(result,"language","") or language or "ar").lower()
-        aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue","russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"}
-        src=aliases.get(detected,detected)
+                original, detected = await deepgram_transcribe(audio_path, language)
+                src = detected or src or "ar"
+                log.info("TRANSCRIBE deepgram_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
+            except Exception as exc:
+                deepgram_error = exc
+                log.warning("Deepgram transcription failed; trying Groq fallback: %s", str(exc)[:220])
+        if not original and os.getenv("GROQ_API_KEY"):
+            client=AsyncOpenAI(base_url=GROQ_BASE,api_key=os.getenv("GROQ_API_KEY"),timeout=120)
+            with open(audio_path,"rb") as audio:
+                args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
+                if language and language.lower() in WHISPER_LANG_CODES: args["language"]=language.lower()
+                try:
+                    result=await groq_whisper_create(client,args,max_attempts=2)
+                except Exception as primary_error:
+                    status=getattr(primary_error,"status_code",None)
+                    message=str(primary_error).lower()
+                    is_rate_limited=(status==429 or "429" in message or "rate limit" in message)
+                    if not is_rate_limited:
+                        if deepgram_error: raise RuntimeError(f"Deepgram failed ({deepgram_error}); Groq fallback failed ({primary_error})")
+                        raise
+                    log.warning("Groq whisper-large-v3 quota/limit reached; trying whisper-large-v3-turbo")
+                    audio.seek(0)
+                    args["model"]="whisper-large-v3-turbo"
+                    result=await groq_whisper_create(client,args,max_attempts=3)
+                    log.info("TRANSCRIBE turbo_fallback_success")
+            original=(getattr(result,"text","") or "").strip()
+            detected=(getattr(result,"language","") or language or "ar").lower()
+            aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue","russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"}
+            src=aliases.get(detected,detected)
+            log.info("TRANSCRIBE groq_fallback_success elapsed=%.2fs", time.monotonic()-started)
+        if not original and deepgram_error and not os.getenv("GROQ_API_KEY"):
+            raise RuntimeError(f"Deepgram transcription failed: {deepgram_error}")
         if not original: return {"original":"","translated":"","reason":"no_speech"}
         target=(target_lang or "ar").lower()
         log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
