@@ -1,4 +1,5 @@
 import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess, re
+import httpx
 from typing import Optional, Dict
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
