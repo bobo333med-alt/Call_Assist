@@ -1,87 +1,122 @@
-import os, asyncio, logging, re
+import os
+import asyncio
+import logging
+import re
 from typing import Literal
+
 import httpx
 
 logger = logging.getLogger("ai_router")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT, MAX_RETRIES = 40, 2
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
+DEFAULT_OPENROUTER_MODEL = "openrouter/auto"
 GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 RETIRED_GROQ_MODELS = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}
 
-def _env(k: str, d: str = "") -> str:
-    return os.getenv(k, d).strip()
+def _env(key: str, default: str = "") -> str:
+    return os.getenv(key, default).strip()
 
-async def _post(url: str, headers: dict, payload: dict) -> dict:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+async def _post(url: str, headers: dict, payload: dict, provider: str) -> dict:
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         last = None
         for attempt in range(MAX_RETRIES):
             try:
-                r = await c.post(url, headers=headers, json=payload)
-                if r.status_code in (429, 500, 502, 503, 504):
-                    last = f"{r.status_code}: {r.text[:200]}"
-                    if r.status_code == 429:
-                        detail = r.text[:300]
-                        lower = detail.lower()
-                        if "requests per minute" in lower and attempt + 1 < MAX_RETRIES:
-                            match = re.search(r"try again in (\d+(?:\.\d+)?)s", lower)
-                            delay = max(2.0, float(match.group(1)) + 1.0 if match else 5.0)
-                            logger.warning("Groq chat RPM limit; retrying after %.1fs", delay)
-                            await asyncio.sleep(delay)
-                            continue
-                        raise RuntimeError(f"Groq rate limit exceeded: {detail}")
-                    await asyncio.sleep(1.0 * (2 ** attempt))
-                    continue
-                r.raise_for_status()
-                return r.json()
-            except httpx.HTTPStatusError:
-                raise
-            except httpx.HTTPError as e:
-                last = str(e)
+                response = await client.post(url, headers=headers, json=payload)
+                if response.status_code == 429:
+                    detail = response.text[:300]
+                    lower = detail.lower()
+                    if "requests per minute" in lower and attempt + 1 < MAX_RETRIES:
+                        match = re.search(r"try again in (\d+(?:\.\d+)?)s", lower)
+                        delay = max(2.0, float(match.group(1)) + 1.0 if match else 5.0)
+                        logger.warning("%s RPM limit; retrying after %.1fs", provider, delay)
+                        await asyncio.sleep(delay)
+                        continue
+                    raise RuntimeError(f"{provider} rate limit: {detail}")
+                if response.status_code in (500, 502, 503, 504):
+                    last = f"{response.status_code}: {response.text[:200]}"
+                    if attempt + 1 < MAX_RETRIES:
+                        await asyncio.sleep(1.0 * (2 ** attempt))
+                        continue
+                response.raise_for_status()
+                return response.json()
+            except httpx.HTTPStatusError as exc:
+                raise RuntimeError(f"{provider} HTTP {exc.response.status_code}: {exc.response.text[:220]}") from exc
+            except httpx.HTTPError as exc:
+                last = str(exc)
                 if attempt + 1 < MAX_RETRIES:
                     await asyncio.sleep(1.0 * (2 ** attempt))
-        raise RuntimeError(f"Groq AI HTTP failed: {last}")
+        raise RuntimeError(f"{provider} AI HTTP failed: {last or 'unknown error'}")
 
-async def _groq(messages, model=None, **kw):
+def _has_image(messages) -> bool:
+    return any(isinstance(m, dict) and isinstance(m.get("content"), list) and any(
+        isinstance(p, dict) and p.get("type") in ("image_url", "image") for p in m.get("content", [])
+    ) for m in messages)
+
+def _payload(messages, model, **kwargs) -> dict:
+    payload = {"model": model, "messages": messages,
+               "temperature": kwargs.get("temperature", 0.1),
+               "max_tokens": kwargs.get("max_tokens", 1000)}
+    if kwargs.get("json_mode"):
+        payload["response_format"] = {"type": "json_object"}
+    return payload
+
+async def _groq(messages, model=None, **kwargs):
     key = _env("GROQ_API_KEY")
     if not key:
         raise RuntimeError("GROQ_API_KEY missing")
-    has_image = any(
-        isinstance(m, dict) and isinstance(m.get("content"), list) and any(
-            isinstance(part, dict) and part.get("type") in ("image_url", "image")
-            for part in m.get("content", [])
-        )
-        for m in messages
-    )
-    if has_image:
+    if _has_image(messages):
         selected_model = model or GROQ_VISION_MODEL
     else:
         selected_model = model or _env("GROQ_MODEL", DEFAULT_GROQ_MODEL)
         if selected_model in RETIRED_GROQ_MODELS:
             logger.warning("Configured Groq model %s is retired; using %s", selected_model, DEFAULT_GROQ_MODEL)
             selected_model = DEFAULT_GROQ_MODEL
-    payload = {
-        "model": selected_model,
-        "messages": messages,
-        "temperature": kw.get("temperature", 0.1),
-        "max_tokens": kw.get("max_tokens", 1000),
-    }
-    if kw.get("json_mode"):
-        payload["response_format"] = {"type": "json_object"}
-    data = await _post(GROQ_URL, {"Authorization": f"Bearer {key}"}, payload)
-    data["_provider"] = "groq"
-    data["_model"] = selected_model
+    data = await _post(GROQ_URL, {"Authorization": f"Bearer {key}"},
+                       _payload(messages, selected_model, **kwargs), "Groq")
+    data["_provider"], data["_model"] = "groq", selected_model
     return data
 
-async def call_ai(messages, provider: Literal["auto","groq","openrouter"] = None, **kw):
-    # Groq is the only AI provider. Never send requests or fallbacks to OpenRouter.
-    if provider and provider.lower() == "openrouter":
-        raise RuntimeError("OpenRouter is disabled. Chat-Core uses Groq only.")
-    return await _groq(messages, **kw)
+async def _openrouter(messages, model=None, **kwargs):
+    key = _env("OPENROUTER_API_KEY")
+    if not key:
+        raise RuntimeError("OPENROUTER_API_KEY missing")
+    selected_model = model or _env("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
+    headers = {"Authorization": f"Bearer {key}",
+               "HTTP-Referer": _env("APP_REFERER", "https://call-assist.app"),
+               "X-Title": "Call-Assist"}
+    data = await _post(OPENROUTER_URL, headers,
+                       _payload(messages, selected_model, **kwargs), "OpenRouter")
+    data["_provider"], data["_model"] = "openrouter", selected_model
+    return data
 
-def extract_text(resp):
+async def call_ai(messages, provider: Literal["auto", "groq", "openrouter"] = None, **kwargs):
+    if provider:
+        selected = provider.lower()
+        if selected == "groq":
+            return await _groq(messages, **kwargs)
+        if selected == "openrouter":
+            return await _openrouter(messages, **kwargs)
+        if selected != "auto":
+            raise ValueError(f"Unsupported AI provider: {provider}")
     try:
-        content = resp["choices"][0]["message"].get("content", "")
+        return await _groq(messages, **kwargs)
+    except Exception as groq_error:
+        if not _env("OPENROUTER_API_KEY"):
+            logger.error("Groq failed and OpenRouter is not configured: %s", str(groq_error)[:220])
+            raise
+        logger.warning("Groq failed; failing over to OpenRouter: %s", str(groq_error)[:220])
+        try:
+            return await _openrouter(messages, **kwargs)
+        except Exception as openrouter_error:
+            logger.exception("Both Groq and OpenRouter failed")
+            raise RuntimeError("Translation providers unavailable. "
+                f"Groq: {str(groq_error)[:140]}; OpenRouter: {str(openrouter_error)[:140]}") from openrouter_error
+
+def extract_text(response):
+    try:
+        content = response["choices"][0]["message"].get("content", "")
         if isinstance(content, str):
             return content.strip()
         if isinstance(content, list):
@@ -91,7 +126,7 @@ def extract_text(resp):
                     parts.append(item)
                 elif isinstance(item, dict) and item.get("type") in ("text", "output_text"):
                     parts.append(str(item.get("text", "")))
-            return "\\n".join(part for part in parts if part).strip()
+            return "\n".join(part for part in parts if part).strip()
         return str(content or "").strip()
     except (KeyError, IndexError, TypeError, AttributeError):
         return ""
