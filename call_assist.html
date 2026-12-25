@@ -2032,33 +2032,93 @@ async function startRemoteAudioCapture() {
   if (!isCallTranslating || audioRecorder || !remoteAudioStream) return;
   const audioTracks = remoteAudioStream.getAudioTracks().filter(t => t.readyState === 'live');
   if (!audioTracks.length) throw new Error('لم يصل مسار صوت الطرف الآخر');
+
   const incomingAudio = new MediaStream(audioTracks);
-  const mimeType = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
-  if (!mimeType) throw new Error('المتصفح لا يدعم تسجيل الصوت الوارد');
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) throw new Error('المتصفح لا يدعم معالجة الصوت');
+  translationAudioCtx = new AudioContextClass();
+  if (translationAudioCtx.state === 'suspended') await translationAudioCtx.resume();
+  if (translationAudioCtx.state !== 'running') throw new Error('تعذر تشغيل AudioContext');
+
+  const source = translationAudioCtx.createMediaStreamSource(incomingAudio);
+  const highPass = translationAudioCtx.createBiquadFilter();
+  highPass.type = 'highpass';
+  highPass.frequency.value = 80;
+  const analyser = translationAudioCtx.createAnalyser();
+  analyser.fftSize = 2048;
+  const destination = translationAudioCtx.createMediaStreamDestination();
+  source.connect(highPass);
+  highPass.connect(analyser);
+  analyser.connect(destination);
+
+  const filteredTrack = destination.stream.getAudioTracks()[0];
+  const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+    ? 'audio/webm;codecs=opus' : 'audio/webm';
+  const rmsBuffer = new Float32Array(analyser.fftSize);
+  let silenceStart = Date.now();
   let stopped = false;
-  const recordSegment = () => {
-    if (!isCallTranslating || stopped || !remoteAudioStream) return;
-    const rec = new MediaRecorder(incomingAudio, { mimeType }); audioRecorder = rec;
-    const chunks = []; const segmentStarted = Date.now();
-    rec.ondataavailable = e => { if (e.data && e.data.size > 1000) chunks.push(e.data); };
-    rec.onerror = e => console.warn('Remote recorder error', e);
-    rec.onstop = () => {
-      if (audioRecorder === rec) audioRecorder = null;
-      const duration = Date.now() - segmentStarted;
-      if (chunks.length && duration >= 1500 && isCallTranslating) {
-        const blob = new Blob(chunks, { type: mimeType });
-        callTranslationQueue = callTranslationQueue.then(() => transcribeRemoteChunk(blob, duration)).catch(err => {
+  let currentRecorder = null;
+  let currentPeakRms = 0;
+  let segmentStartedAt = 0;
+
+  const startNewSegment = () => {
+    if (!isCallTranslating || stopped) return;
+    const recorder = new MediaRecorder(new MediaStream([filteredTrack]), { mimeType });
+    const chunks = [];
+    currentRecorder = recorder;
+    audioRecorder = recorder;
+    currentPeakRms = 0;
+    segmentStartedAt = Date.now();
+    recorder.ondataavailable = e => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onerror = e => console.warn('Remote recorder error', e);
+    recorder.onstop = () => {
+      const durationMs = Date.now() - segmentStartedAt;
+      const blob = new Blob(chunks, { type: mimeType });
+      if (audioRecorder === recorder) audioRecorder = null;
+      if (currentRecorder === recorder) currentRecorder = null;
+      if (isCallTranslating && currentPeakRms >= 0.0025 && durationMs >= 500 && blob.size >= 256) {
+        callTranslationQueue = callTranslationQueue.then(() => transcribeRemoteChunk(blob, durationMs)).catch(err => {
           console.warn('Remote translation failed', err);
           if (isCallTranslating) callStatus.textContent = '⚠️ تعذرت ترجمة مقطع؛ تستمر المكالمة';
         });
       }
-      if (isCallTranslating && !stopped) recordSegment();
+      if (isCallTranslating && !stopped) startNewSegment();
     };
-    rec.start();
-    window._callTranslationSegmentTimer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 12000);
+    recorder.start();
   };
-  recordSegment();
-  window._stopRemoteCapture = () => { stopped = true; if (window._callTranslationSegmentTimer) clearTimeout(window._callTranslationSegmentTimer); };
+
+  startNewSegment();
+  const vadInterval = setInterval(() => {
+    if (!isCallTranslating || stopped || !currentRecorder || currentRecorder.state !== 'recording') return;
+    try {
+      analyser.getFloatTimeDomainData(rmsBuffer);
+      let sum = 0;
+      for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+      const rms = Math.sqrt(sum / rmsBuffer.length);
+      if (rms > 0.0035) {
+        if (rms > currentPeakRms) currentPeakRms = rms;
+        silenceStart = Date.now();
+      } else if (Date.now() - silenceStart > 1500 && Date.now() - segmentStartedAt >= 500) {
+        currentRecorder.stop();
+      } else if (Date.now() - segmentStartedAt >= 12000) {
+        currentRecorder.stop();
+      }
+    } catch (e) {
+      console.warn('Remote voice activity detection error', e);
+    }
+  }, 150);
+
+  window._stopRemoteCapture = () => {
+    stopped = true;
+    clearInterval(vadInterval);
+    if (currentRecorder && currentRecorder.state === 'recording') {
+      try { currentRecorder.stop(); } catch (e) {}
+    }
+    try { destination.stream.getTracks().forEach(track => track.stop()); } catch (e) {}
+    try { incomingAudio.getTracks().forEach(track => track.stop()); } catch (e) {}
+  };
 }
 
 async function transcribeRemoteChunk(blob, durationMs = 12000) {
@@ -2093,6 +2153,7 @@ function stopCallTranslation() {
   if (window._callTranslationSegmentTimer) { clearTimeout(window._callTranslationSegmentTimer); window._callTranslationSegmentTimer = null; }
   if (audioRecorder && audioRecorder.state !== 'inactive') { try { audioRecorder.stop(); } catch (e) {} }
   audioRecorder = null;
+  if (translationAudioCtx) { const ctx = translationAudioCtx; translationAudioCtx = null; try { if (ctx.state !== 'closed') ctx.close(); } catch (e) {} }
   callRemoteVideo.muted = false; // الرجوع لصوت الهاتف الأصلي
   callTransBtn.classList.remove('active');
   callTranslateBox.style.display = 'none';
