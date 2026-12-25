@@ -77,6 +77,17 @@ async def deepgram_transcribe(audio_path: str, language: str = ""):
     return transcript, aliases.get(detected, detected)
 
 
+def is_groq_daily_quota_error(error: Exception) -> bool:
+    status = getattr(error, "status_code", None)
+    if status is None:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+    if status != 429:
+        return False
+    message = str(error).lower()
+    markers = ("requests per day", "request per day", "rpd", "daily limit", "daily quota", "quota exceeded")
+    return any(marker in message for marker in markers)
+
+
 async def groq_whisper_create(client, args, max_attempts=3):
     global _whisper_last_request_at
     for attempt in range(max_attempts):
@@ -250,41 +261,37 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         log.info("TRANSCRIBE stt_start bytes=%d", os.path.getsize(audio_path))
         original = ""
         src = (language or "").lower()
-        deepgram_error = None
-        if os.getenv("DEEPGRAM_API_KEY"):
-            try:
-                original, detected = await deepgram_transcribe(audio_path, language)
-                src = detected or src or "ar"
-                log.info("TRANSCRIBE deepgram_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
-            except Exception as exc:
-                deepgram_error = exc
-                log.warning("Deepgram transcription failed; trying Groq fallback: %s", str(exc)[:220])
-        if not original and os.getenv("GROQ_API_KEY"):
-            client=AsyncOpenAI(base_url=GROQ_BASE,api_key=os.getenv("GROQ_API_KEY"),timeout=120)
-            with open(audio_path,"rb") as audio:
-                args={"model":"whisper-large-v3","file":audio,"response_format":"verbose_json","temperature":0.0}
-                if language and language.lower() in WHISPER_LANG_CODES: args["language"]=language.lower()
-                try:
-                    result=await groq_whisper_create(client,args,max_attempts=2)
-                except Exception as primary_error:
-                    status=getattr(primary_error,"status_code",None)
-                    message=str(primary_error).lower()
-                    is_rate_limited=(status==429 or "429" in message or "rate limit" in message)
-                    if not is_rate_limited:
-                        if deepgram_error: raise RuntimeError(f"Deepgram failed ({deepgram_error}); Groq fallback failed ({primary_error})")
-                        raise
-                    log.warning("Groq whisper-large-v3 quota/limit reached; trying whisper-large-v3-turbo")
-                    audio.seek(0)
-                    args["model"]="whisper-large-v3-turbo"
-                    result=await groq_whisper_create(client,args,max_attempts=3)
-                    log.info("TRANSCRIBE turbo_fallback_success")
-            original=(getattr(result,"text","") or "").strip()
-            detected=(getattr(result,"language","") or language or "ar").lower()
-            aliases={"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue","russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"}
-            src=aliases.get(detected,detected)
-            log.info("TRANSCRIBE groq_fallback_success elapsed=%.2fs", time.monotonic()-started)
-        if not original and deepgram_error and not os.getenv("GROQ_API_KEY"):
-            raise RuntimeError(f"Deepgram transcription failed: {deepgram_error}")
+        if not os.getenv("GROQ_API_KEY"):
+            raise HTTPException(503, "GROQ_API_KEY غير مضبوط على الخادم.")
+        client = AsyncOpenAI(base_url=GROQ_BASE, api_key=os.getenv("GROQ_API_KEY"), timeout=120)
+        try:
+            with open(audio_path, "rb") as audio:
+                args = {
+                    "model": "whisper-large-v3",
+                    "file": audio,
+                    "response_format": "verbose_json",
+                    "temperature": 0.0,
+                }
+                if language and language.lower() in WHISPER_LANG_CODES:
+                    args["language"] = language.lower()
+                result = await client.audio.transcriptions.create(**args)
+            original = (getattr(result, "text", "") or "").strip()
+            detected = (getattr(result, "language", "") or language or "ar").lower()
+            aliases = {
+                "arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr",
+                "italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue",
+                "russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko",
+                "malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"
+            }
+            src = aliases.get(detected, detected)
+            log.info("TRANSCRIBE groq_whisper_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
+        except Exception as primary_error:
+            if not is_groq_daily_quota_error(primary_error) or not os.getenv("DEEPGRAM_API_KEY"):
+                raise
+            log.warning("Groq daily Whisper quota exhausted; switching this request to Deepgram Nova-3.")
+            original, detected = await deepgram_transcribe(audio_path, language)
+            src = detected or src or "ar"
+            log.info("TRANSCRIBE deepgram_quota_fallback_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
         if not original: return {"original":"","translated":"","reason":"no_speech"}
         target=(target_lang or "ar").lower()
         log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
