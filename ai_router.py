@@ -92,27 +92,29 @@ async def _openrouter(messages, model=None, **kwargs):
     return data
 
 async def call_ai(messages, provider: Literal["auto", "groq", "openrouter"] = None, **kwargs):
-    if provider:
-        selected = provider.lower()
-        if selected == "groq":
-            return await _groq(messages, **kwargs)
-        if selected == "openrouter":
-            return await _openrouter(messages, **kwargs)
-        if selected != "auto":
-            raise ValueError(f"Unsupported AI provider: {provider}")
+    """
+    Groq is the default provider. OpenRouter is never contacted automatically
+    unless OPENROUTER_FALLBACK_ENABLED=true is explicitly set in the service
+    environment. It remains available for an explicit provider="openrouter"
+    call, but normal app requests do not depend on it.
+    """
+    selected = (provider or "groq").lower()
+    if selected == "groq":
+        return await _groq(messages, **kwargs)
+    if selected == "openrouter":
+        return await _openrouter(messages, **kwargs)
+    if selected != "auto":
+        raise ValueError(f"Unsupported AI provider: {provider}")
+
     try:
         return await _groq(messages, **kwargs)
     except Exception as groq_error:
-        if not _env("OPENROUTER_API_KEY"):
-            logger.error("Groq failed and OpenRouter is not configured: %s", str(groq_error)[:220])
+        fallback_enabled = _env("OPENROUTER_FALLBACK_ENABLED", "false").lower() in ("1", "true", "yes", "on")
+        if not fallback_enabled or not _env("OPENROUTER_API_KEY"):
+            logger.error("Groq failed; automatic OpenRouter fallback is disabled: %s", str(groq_error)[:220])
             raise
-        logger.warning("Groq failed; failing over to OpenRouter: %s", str(groq_error)[:220])
-        try:
-            return await _openrouter(messages, **kwargs)
-        except Exception as openrouter_error:
-            logger.exception("Both Groq and OpenRouter failed")
-            raise RuntimeError("Translation providers unavailable. "
-                f"Groq: {str(groq_error)[:140]}; OpenRouter: {str(openrouter_error)[:140]}") from openrouter_error
+        logger.warning("Groq failed; optional OpenRouter fallback is enabled: %s", str(groq_error)[:220])
+        return await _openrouter(messages, **kwargs)
 
 def extract_text(response):
     try:
