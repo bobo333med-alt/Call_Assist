@@ -821,36 +821,47 @@ async function toggleLocalMic(speaker) {
   const lang = speaker === 'A' ? langA.value : langB.value;
   const targetLang = speaker === 'A' ? langB.value : langA.value;
   const btn = speaker === 'A' ? micA : micB;
+  let audioCtx = null;
+  let rmsInterval = null;
   try {
-    localStreamMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    localStreamMic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    if (audioCtx.state !== 'running') throw new Error('AudioContext is not running');
     const source = audioCtx.createMediaStreamSource(localStreamMic);
     const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
+    analyser.fftSize = 2048;
     source.connect(analyser);
     const rmsBuffer = new Float32Array(analyser.fftSize);
     let rmsMax = 0;
-    const rmsInterval = setInterval(() => {
-      analyser.getFloatTimeDomainData(rmsBuffer);
-      let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
-      const rms = Math.sqrt(sum / rmsBuffer.length);
-      if (rms > rmsMax) rmsMax = rms;
+    rmsInterval = setInterval(() => {
+      try {
+        analyser.getFloatTimeDomainData(rmsBuffer);
+        let sum = 0;
+        for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+        const rms = Math.sqrt(sum / rmsBuffer.length);
+        if (rms > rmsMax) rmsMax = rms;
+      } catch (e) {}
     }, 100);
-    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus' : 'audio/webm';
     localRecorder = new MediaRecorder(localStreamMic, { mimeType });
     localChunks = [];
-    localRecorder.ondataavailable = e => { if (e.data.size > 0) localChunks.push(e.data); };
+    localRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) localChunks.push(e.data); };
     localRecorder.onstop = async () => {
-      clearInterval(rmsInterval);
-      localStreamMic.getTracks().forEach(t => t.stop());
-      try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
+      if (rmsInterval) clearInterval(rmsInterval);
+      try { localStreamMic?.getTracks().forEach(t => t.stop()); } catch(e){}
+      try { if (audioCtx && audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
       const durationMs = Date.now() - localStartTime;
-      if (durationMs < 800 || rmsMax < 0.005) {
-        isLocalProcessing = false; unlockMics();
-        if (durationMs >= 800) addMsg('⚠️ لم يُسمع صوت واضح.', 'bot');
+      const blob = new Blob(localChunks, { type: localRecorder.mimeType || mimeType });
+      if (durationMs < 500 || blob.size < 256 || rmsMax < 0.0025) {
+        isLocalProcessing = false;
+        unlockMics();
+        if (durationMs >= 500) addMsg('⚠️ لم يُلتقط صوت كافٍ. تأكد من قربك من الميكروفون وحاول مجدداً.', 'bot');
         return;
       }
-      const blob = new Blob(localChunks, { type: localRecorder.mimeType });
       setStatus('⏳ جاري استخراج النص والترجمة...');
       const formData = new FormData();
       formData.append('file', blob, 'audio.webm');
@@ -859,25 +870,24 @@ async function toggleLocalMic(speaker) {
       formData.append('duration_ms', String(durationMs));
       try {
         const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.original && data.original.length > 1) {
-            addMsg(`${speaker === 'A' ? 'You' : 'Friend'}: ${data.original}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
-            if (isTranslatorMode) {
-              if (data.translated) {
-                addMsg(`↳ ${data.translated}`, 'bot', targetLang);
-                speak(data.translated, targetLang);
-              }
-            } else {
-              ask(data.original, lang, targetLang, speaker);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (data.original && data.original.trim().length > 0) {
+          addMsg(`You: ${data.original}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
+          if (isTranslatorMode) {
+            if (data.translated) {
+              addMsg(`↳ ${data.translated}`, 'bot', targetLang);
+              speak(data.translated, targetLang);
             }
-          } else {
-            addMsg(`⚠️ لم يتم التعرف على كلام.`, 'bot');
-          }
-        }
-      } catch(e) { console.warn('Audio upload failed', e); }
-      isLocalProcessing = false;
-      unlockMics();
+          } else ask(data.original, lang, targetLang, speaker);
+        } else addMsg('⚠️ لم يتم التعرف على الكلام. حاول التحدث بوضوح لمدة ثانية تقريباً.', 'bot');
+      } catch(e) {
+        console.warn('Audio upload failed', e);
+        addMsg(`⚠️ تعذر معالجة الصوت: ${e.message || 'خطأ في الاتصال'}`, 'bot');
+      } finally {
+        isLocalProcessing = false;
+        unlockMics();
+      }
     };
     localRecorder.start();
     localStartTime = Date.now();
@@ -886,11 +896,16 @@ async function toggleLocalMic(speaker) {
     micB.disabled = speaker !== 'B';
     setStatus(`🎤 Listening (${speaker === 'A' ? 'You' : 'Friend'})...`);
   } catch (e) {
-    addMsg("⚠️ تعذر الوصول للمايك.", "bot");
+    console.error('Local microphone start failed', e);
+    if (rmsInterval) clearInterval(rmsInterval);
+    try { localStreamMic?.getTracks().forEach(t => t.stop()); } catch(err){}
+    try { if (audioCtx && audioCtx.state !== 'closed') await audioCtx.close(); } catch(err){}
+    addMsg(`⚠️ تعذر تشغيل الميكروفون: ${e.message || 'تحقق من إذن الميكروفون'}`, 'bot');
     isLocalProcessing = false;
     unlockMics();
   }
 }
+
 function unlockMics() {
   micA.disabled = false; micB.disabled = false;
   micA.classList.remove('recording'); micB.classList.remove('recording');
@@ -1544,80 +1559,41 @@ async function getLunaReadiness() {
   } catch (e) { return null; }
 }
 function processChatVoiceSegment(blob, durationMs = 0) {
-  if (!blob || blob.size < 1000) { $('chStatus').textContent = '⚠️ المقطع قصير أو صامت جداً. تحدث لمدة ثانية على الأقل ثم أعد الإرسال.'; return Promise.resolve(); }
-  // ثبّت وجهة الإرسال واللغة عند ضغط زر الإرسال، حتى لا تنتقل رسالة متأخرة إلى محادثة أخرى.
+  if (!blob || blob.size < 256 || durationMs < 500) {
+    $('chStatus').textContent = '⚠️ المقطع قصير أو صامت جداً. تحدث بوضوح ثم أعد الإرسال.';
+    return Promise.resolve();
+  }
   const friendSnapshot = chatOpenWith ? { uid: chatOpenWith.uid } : null;
   const senderSnapshot = currentUser ? { uid: currentUser.uid, name: myDisplayName(), lang: myLang } : null;
   const targetLangSnapshot = $('chLang').value || 'en';
-  if (!friendSnapshot || !senderSnapshot) { $('chStatus').textContent = '⚠️ افتح محادثة صديق قبل إرسال المقطع.'; return Promise.resolve(); }
+  if (!friendSnapshot || !senderSnapshot) {
+    $('chStatus').textContent = '⚠️ افتح محادثة صديق قبل إرسال المقطع.';
+    return Promise.resolve();
+  }
   chatVoiceQueue = chatVoiceQueue.then(async () => {
     chatVoiceSendBusy = true;
-    if ($('chStatus')) $('chStatus').textContent = '⏳ جارٍ تحويل وترجمة المقطع...';
+    $('chStatus').textContent = '⏳ جارٍ تحويل الصوت وترجمته...';
     try {
-      const sourceLang = (senderSnapshot.lang || '').toLowerCase();
-      const luna = await getLunaReadiness();
-      let original = '';
-      let translated = '';
-      const lunaCanTranslate = luna && luna.configured && sourceLang !== targetLangSnapshot &&
-        (luna.source_languages || []).includes(sourceLang) &&
-        (luna.target_languages || []).includes(targetLangSnapshot);
-      if (lunaCanTranslate) {
-        // Keep the source transcript for the existing chat UI; Luna supplies the translation.
-        // Run source transcription and Luna translation concurrently to avoid serial provider wait.
-        const transcriptPromise = (async () => {
-          const transcriptForm = new FormData();
-          const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-          transcriptForm.append('file', blob, 'friend-voice.' + ext);
-          transcriptForm.append('target_lang', sourceLang);
-          transcriptForm.append('language', sourceLang);
-          transcriptForm.append('duration_ms', String(Math.max(0, durationMs)));
-          const transcriptResponse = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: transcriptForm });
-          const transcriptData = await transcriptResponse.json().catch(() => ({}));
-          if (!transcriptResponse.ok) throw new Error(transcriptData.detail || ('HTTP ' + transcriptResponse.status));
-          const sourceText = (transcriptData.original || '').trim();
-          if (!sourceText) throw new Error('لم يتم استخراج النص الأصلي.');
-          return sourceText;
-        })();
-        const lunaPromise = translateAudioWithLuna(blob, sourceLang, targetLangSnapshot);
-        const [transcriptResult, lunaResult] = await Promise.allSettled([transcriptPromise, lunaPromise]);
-        if (transcriptResult.status !== 'fulfilled') throw transcriptResult.reason;
-        original = transcriptResult.value;
-        if (lunaResult.status === 'fulfilled' && lunaResult.value) {
-          translated = lunaResult.value;
-          if ($('chStatus')) $('chStatus').textContent = '🌙 تمت الترجمة عبر Luna بسرعة متوازية.';
-        } else {
-          // Reuse the transcript for Groq text fallback; do not upload the same audio again.
-          const fallbackResponse = await fetch(BASE_SERVER_URL + '/translate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: original, source_lang: sourceLang, target_lang: targetLangSnapshot })
-          });
-          const fallbackData = await fallbackResponse.json().catch(() => ({}));
-          if (!fallbackResponse.ok || !fallbackData.translated) {
-            throw new Error(fallbackData.detail || 'تعذرت ترجمة Luna والعودة إلى Groq.');
-          }
-          translated = fallbackData.translated;
-          if ($('chStatus')) $('chStatus').textContent = '⚡ تمت الترجمة عبر Groq بعد تعذر Luna.';
-        }
-      } else {
-        const formData = new FormData();
-        const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-        formData.append('file', blob, 'friend-voice.' + ext);
-        formData.append('target_lang', targetLangSnapshot);
-        formData.append('language', sourceLang);
-        formData.append('duration_ms', String(Math.max(0, durationMs)));
-        const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
-        original = (data.original || '').trim();
-        translated = (data.translated || '').trim();
-      }
-      if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
-      if (!translated) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
+      const formData = new FormData();
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+      formData.append('file', blob, 'friend-voice.' + ext);
+      formData.append('target_lang', targetLangSnapshot);
+      formData.append('language', (senderSnapshot.lang || '').toLowerCase());
+      formData.append('duration_ms', String(Math.max(0, durationMs)));
+      const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
+      const original = (data.original || '').trim();
+      const translated = (data.translated || '').trim();
+      if (!original) throw new Error('لم يتم التعرف على الكلام.');
+      if (!translated) throw new Error('لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.');
       await sendTranslatedVoiceToFriend(original, translated, friendSnapshot, senderSnapshot, targetLangSnapshot);
+      $('chStatus').textContent = '✅ تم إرسال الترجمة الصوتية.';
     } catch (e) {
       $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e);
-    } finally { chatVoiceSendBusy = false; }
+    } finally {
+      chatVoiceSendBusy = false;
+    }
   });
   return chatVoiceQueue;
 }
