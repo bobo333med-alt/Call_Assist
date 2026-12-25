@@ -2117,7 +2117,6 @@ async function startRemoteAudioCapture() {
       try { currentRecorder.stop(); } catch (e) {}
     }
     try { destination.stream.getTracks().forEach(track => track.stop()); } catch (e) {}
-    try { incomingAudio.getTracks().forEach(track => track.stop()); } catch (e) {}
   };
 }
 
