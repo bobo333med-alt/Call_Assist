@@ -127,7 +127,7 @@ class TranslateRequest(BaseModel):
 @app.get("/")
 @app.get("/health")
 async def health():
-    return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq", "groq_key": bool(os.getenv("GROQ_API_KEY"))}
+    return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq_with_openrouter_fallback", "groq_key": bool(os.getenv("GROQ_API_KEY")), "openrouter_fallback": bool(os.getenv("OPENROUTER_API_KEY"))}
 
 @app.get("/health/groq")
 async def health_groq():
@@ -184,7 +184,7 @@ async def chat_endpoint(req: ChatRequest):
     messages=req.messages
     try:
         # Groq Qwen vision handles image requests; no external provider fallback.
-        provider="groq"
+        provider="auto" if req.is_translation else "groq"
         if req.session_id and not req.is_translation and req.session_id in SESSIONS:
             ctx=SESSIONS[req.session_id][-10:]
             messages=messages[:1]+ctx+messages[1:] if messages and messages[0].get("role")=="system" else ctx+messages
