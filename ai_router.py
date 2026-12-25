@@ -28,7 +28,7 @@ async def _post(url: str, headers: dict, payload: dict, provider: str) -> dict:
                     detail = response.text[:300]
                     lower = detail.lower()
                     if "requests per minute" in lower and attempt + 1 < MAX_RETRIES:
-                        match = re.search(r"try again in (\\d+(?:\\.\\d+)?)s", lower)
+                        match = re.search(r"try again in (\d+(?:\.\d+)?)s", lower)
                         delay = max(2.0, float(match.group(1)) + 1.0 if match else 5.0)
                         logger.warning("%s RPM limit; retrying after %.1fs", provider, delay)
                         await asyncio.sleep(delay)
