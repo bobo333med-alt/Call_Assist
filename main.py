@@ -127,7 +127,7 @@ class TranslateRequest(BaseModel):
 @app.get("/")
 @app.get("/health")
 async def health():
-    return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq_with_openrouter_fallback", "groq_key": bool(os.getenv("GROQ_API_KEY")), "openrouter_fallback": bool(os.getenv("OPENROUTER_API_KEY"))}
+    return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq_primary", "groq_key": bool(os.getenv("GROQ_API_KEY")), "openrouter_key_configured": bool(os.getenv("OPENROUTER_API_KEY")), "openrouter_fallback_enabled": os.getenv("OPENROUTER_FALLBACK_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")}
 
 @app.get("/health/groq")
 async def health_groq():
