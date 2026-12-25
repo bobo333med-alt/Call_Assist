@@ -157,7 +157,7 @@ async def translate_text(text: str, src: str, tgt: str) -> str:
     try:
         translated=""
         for attempt in range(2):
-            response=await call_ai(prompt, temperature=0.0, max_tokens=1200)
+            response=await call_ai(prompt, provider="auto", temperature=0.0, max_tokens=1200)
             translated=extract_text(response).strip().strip('"')
             if translated:
                 break
