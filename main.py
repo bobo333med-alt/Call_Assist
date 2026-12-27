@@ -194,7 +194,7 @@ async def friend_request_by_contact(req: FriendContactRequest, authorization: st
     contact = (req.contact or '').strip()
     is_email = bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', contact))
     phone = re.sub(r'[\s().-]', '', contact)
-    is_phone = bool(re.fullmatch(r'\\+[1-9]\\d{7,14}', phone))
+    is_phone = bool(re.fullmatch(r'\+[1-9]\d{7,14}', phone))
     if not requester_uid or (not is_email and not is_phone):
         raise HTTPException(400, 'أدخل بريداً صحيحاً أو رقماً دولياً يبدأ بعلامة +.')
     try:
