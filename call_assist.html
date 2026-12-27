@@ -1845,7 +1845,7 @@ if ($('chMic')) {
         const formData = new FormData();
         formData.append('file', blob, 'friend-voice.webm');
         formData.append('target_lang', $('chLang').value || 'en');
-        formData.append('language', myLang || '');
+        formData.append('language', translateVoice ? '' : (myLang || ''));
         formData.append('duration_ms', String(durationMs));
         formData.append('translate', String(translateVoice));
 
