@@ -140,6 +140,17 @@ class TranslateRequest(BaseModel):
 async def health():
     return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq_only", "groq_key": bool(os.getenv("GROQ_API_KEY")), "deepgram_key": bool(os.getenv("DEEPGRAM_API_KEY"))}
 
+@app.get("/media/config")
+async def media_config():
+    """Public client config for Cloudinary unsigned uploads; never exposes an API secret."""
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    upload_preset = os.getenv("CLOUDINARY_UPLOAD_PRESET", "").strip()
+    return {
+        "configured": bool(cloud_name and upload_preset),
+        "cloud_name": cloud_name,
+        "upload_preset": upload_preset,
+    }
+
 @app.get("/health/groq")
 async def health_groq():
     if not os.getenv("GROQ_API_KEY"): return {"status":"missing"}
