@@ -1641,28 +1641,28 @@ async function sendChatMessage(overrideText = null, overrideTranslated = null, m
     $('chStatus').textContent = '';
   } catch (e) { $('chStatus').textContent = '⚠️ فشل الإرسال: ' + (e.message || ''); }
 }
-let cloudinaryMediaConfigCache = null;
-async function getCloudinaryMediaConfig() {
-  if (cloudinaryMediaConfigCache) return cloudinaryMediaConfigCache;
-  const response = await fetch('/media/config', { cache: 'no-store' });
-  if (!response.ok) throw new Error('تعذر قراءة إعدادات تخزين الوسائط من الخادم.');
-  const config = await response.json();
-  if (!config.configured || !config.cloud_name || !config.upload_preset) {
-    throw new Error('تخزين المرفقات غير مهيأ بعد. يلزم إعداد CLOUDINARY_CLOUD_NAME و CLOUDINARY_UPLOAD_PRESET في Render.');
-  }
-  cloudinaryMediaConfigCache = config;
-  return config;
+async function getCloudinaryUploadSignature() {
+  const token = await currentUser.getIdToken();
+  const response = await fetch('/media/signature', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + token }
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.detail || 'تعذر تجهيز رفع آمن للملف.');
+  return result;
 }
-async function uploadToCloudinary(file, config) {
+async function uploadToCloudinary(file, signed) {
   const mime = (file.type || '').toLowerCase();
   const resourceType = mime.startsWith('image/') ? 'image' :
     (mime.startsWith('video/') || mime.startsWith('audio/') ? 'video' : 'raw');
   const endpoint = 'https://api.cloudinary.com/v1_1/' +
-    encodeURIComponent(config.cloud_name) + '/' + resourceType + '/upload';
+    encodeURIComponent(signed.cloud_name) + '/' + resourceType + '/upload';
   const form = new FormData();
   form.append('file', file);
-  form.append('upload_preset', config.upload_preset);
-  form.append('folder', 'call-assist/chats');
+  form.append('api_key', signed.api_key);
+  form.append('timestamp', String(signed.timestamp));
+  form.append('signature', signed.signature);
+  form.append('folder', signed.folder);
   const response = await fetch(endpoint, { method: 'POST', body: form });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.secure_url) {
@@ -1674,7 +1674,6 @@ async function uploadChatFiles(fileList) {
   if (!chatOpenWith || !currentUser || !db) return;
   const files = Array.from(fileList || []);
   if (!files.length) return;
-  const config = await getCloudinaryMediaConfig();
   const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
   await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, chatOpenWith.uid].sort() }, { merge: true });
   for (const file of files) {
@@ -1689,8 +1688,10 @@ async function uploadChatFiles(fileList) {
       $('chStatus').textContent = '⚠️ نوع الملف غير مدعوم: ' + file.name; continue;
     }
     try {
-      $('chStatus').textContent = '⬆️ رفع ' + file.name + ' إلى التخزين الخارجي...';
-      const uploaded = await uploadToCloudinary(file, config);
+      $('chStatus').textContent = '⬆️ تجهيز رفع آمن لـ ' + file.name + '...';
+      const signed = await getCloudinaryUploadSignature();
+      $('chStatus').textContent = '⬆️ رفع ' + file.name + '...';
+      const uploaded = await uploadToCloudinary(file, signed);
       const now = Date.now();
       await db.collection('chats').doc(chatId).collection('messages').add({
         from: currentUser.uid, fromName: myDisplayName(), type: 'file', fileUrl: uploaded.url,
@@ -1709,7 +1710,6 @@ async function uploadChatFiles(fileList) {
     }
   }
 }
-
 if ($('chBack')) $('chBack').addEventListener('click', () => {
   $('chatOverlay').style.display = 'none';
   setChatTranslationEnabled(false);
