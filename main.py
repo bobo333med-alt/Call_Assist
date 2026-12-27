@@ -339,7 +339,7 @@ async def tts_endpoint(req: TTSRequest):
     except Exception as e: raise HTTPException(502,f"TTS failed: {str(e)[:180]}")
 
 @app.post("/transcribe")
-async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0), messenger_mode: bool=Form(False)):
+async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0), messenger_mode: bool=Form(False), translate: bool=True):
     started=time.monotonic()
     name=(file.filename or "audio.webm").lower()
     ctype=(file.content_type or "").lower()
@@ -434,8 +434,12 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
                 if probabilities and all(value > 0.6 for value in probabilities):
                     return {"original":"","translated":"","reason":"no_speech"}
         target=(target_lang or "ar").lower()
-        log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
-        translated=await translate_text(original,src,target) if target!=src else original
+        if messenger_mode and not translate:
+            translated = ""
+            log.info("MESSENGER translation_skipped reason=translation_disabled")
+        else:
+            log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
+            translated=await translate_text(original,src,target) if target!=src else original
         log.info("TRANSCRIBE success elapsed=%.2fs", time.monotonic()-started)
         return {"original":original,"translated":translated,"source_lang":src,"reason":"ok","media_type":"video" if is_video else "audio"}
     except HTTPException: raise
@@ -457,10 +461,11 @@ async def messenger_transcribe_endpoint(
     target_lang: str = Form("ar"),
     language: str = Form(""),
     duration_ms: int = Form(0),
+    translate: bool = Form(True),
 ):
-    """Dedicated Messenger route; reuses the tested stateless transcription pipeline."""
-    log.info("MESSENGER_TRANSCRIBE request received")
-    return await transcribe_endpoint(file, target_lang, language, duration_ms, True)
+    """Dedicated Messenger route; translation can be skipped to save AI requests."""
+    log.info("MESSENGER_TRANSCRIBE request received translate=%s", translate)
+    return await transcribe_endpoint(file, target_lang, language, duration_ms, True, translate)
 
 class Rooms:
     def __init__(self): self.rooms={}; self.lock=asyncio.Lock()
