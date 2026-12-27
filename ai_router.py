@@ -2,16 +2,13 @@ import os
 import asyncio
 import logging
 import re
-from typing import Literal
 
 import httpx
 
 logger = logging.getLogger("ai_router")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT, MAX_RETRIES = 40, 2
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
-DEFAULT_OPENROUTER_MODEL = "openrouter/auto"
 GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 RETIRED_GROQ_MODELS = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}
 
@@ -80,9 +77,8 @@ async def _groq(messages, model=None, **kwargs):
 
 async def call_ai(messages, provider: str = "groq", **kwargs):
     """
-    Groq-only provider router. OpenRouter is intentionally not supported or
-    contacted by this application. Translation and vision requests must use
-    Groq; speech recognition fallback is handled separately by Deepgram.
+    Groq-only provider router. Translation and vision requests use Groq;
+    speech recognition fallback is handled separately by Deepgram.
     """
     selected = (provider or "groq").lower()
     if selected not in ("groq", "auto"):
