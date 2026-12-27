@@ -338,11 +338,6 @@ async def tts_endpoint(req: TTSRequest):
         return Response(bytes(chunks),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
     except Exception as e: raise HTTPException(502,f"TTS failed: {str(e)[:180]}")
 
-@app.post("/transcribe")
-async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0), messenger_mode: bool=Form(False), translate_result: bool=Form(True)):
-    started=time.monotonic()
-    name=(file.filename or "audio.webm").lower()
-    ctype=(file.content_type or "").lower()
 def is_video_upload(filename: str, content_type: str, messenger_mode: bool = False) -> bool:
     """Identify video uploads without mistaking Messenger audio/webm for video."""
     name = (filename or "").lower()
@@ -357,6 +352,11 @@ def is_video_upload(filename: str, content_type: str, messenger_mode: bool = Fal
     return ctype.startswith("video/") or name.endswith(video_exts)
 
 
+@app.post("/transcribe")
+async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0), messenger_mode: bool=Form(False), translate_result: bool=Form(True)):
+    started=time.monotonic()
+    name=(file.filename or "audio.webm").lower()
+    ctype=(file.content_type or "").lower()
     # Keep Face-to-Face behavior unchanged; Messenger uses MIME-first detection.
     is_video = is_video_upload(name, ctype, messenger_mode)
     log.info("TRANSCRIBE start filename=%s content_type=%s video=%s target=%s", name, ctype, is_video, target_lang)
