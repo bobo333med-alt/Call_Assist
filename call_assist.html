@@ -240,6 +240,9 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 #chAudioToggle { min-width:40px; height:44px; border:0; border-radius:12px; background:#475569; color:#fff; cursor:pointer; }
 #chAudioToggle.active { background:#0f766e; box-shadow:0 0 0 2px rgba(45,212,191,.35); }
 #chMic.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239,68,68,0.6); }
+#chSend,#chMic,#chAttach,#chTranslateToggle,#chAudioToggle,#frAddBtn,#frRequests button,#frList button { border-radius:8px!important; }
+#chAttach { min-width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+#chSend,#chMic { min-width:46px; min-height:46px; }
 #chBack { background: rgba(255,255,255,0.1); border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); padding: 8px 12px; }
 
 .checkbox-row { display: flex; align-items: center; gap: 8px; justify-content: center; font-size: 13px; color: rgba(255,255,255,0.7); cursor: pointer; }
@@ -356,7 +359,7 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
       <button id="frCopyCode">📋</button>
     </div>
     <div style="display:flex; gap:8px; margin-bottom: 10px;">
-      <input type="text" id="frAddInput" placeholder="كود صديق" maxlength="8" style="flex:1; text-transform:uppercase; text-align:center; letter-spacing:2px;">
+      <input type="text" id="frAddInput" placeholder="كود الصديق أو البريد أو الهاتف (+216...)" autocomplete="off" style="flex:1; text-align:center;">
       <button id="frAddBtn">➕</button>
     </div>
     <div id="frMsg" style="min-height:16px; font-size:13px; text-align:center;"></div>
@@ -392,6 +395,7 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
 
 <div id="callOverlay">
   <video id="callRemoteVideo" autoplay playsinline></video>
+  <audio id="callRemoteAudio" autoplay></audio>
   <video id="callLocalVideo" autoplay playsinline muted></video>
   <div id="callStatus">⏳ جاري الاتصال...</div>
   <select id="callLangSelect" class="lang-select"></select>
@@ -633,7 +637,7 @@ const uploadBtn = $('uploadBtn'), videoAvatarUpload = $('videoAvatarUpload'), re
 const transToggleBtnLocal = $('transToggleBtnLocal');
 const voiceSelect = $('voiceSelect');
 
-const callOverlay = $('callOverlay'), callRemoteVideo = $('callRemoteVideo'), callLocalVideo = $('callLocalVideo');
+const callOverlay = $('callOverlay'), callRemoteVideo = $('callRemoteVideo'), callLocalVideo = $('callLocalVideo'), callRemoteAudio = $('callRemoteAudio');
 const callMicBtn = $('callMicBtn'), callCamBtn = $('callCamBtn'), callEndBtn = $('callEndBtn'), callStatus = $('callStatus'), callTransBtn = $('callTransBtn');
 const callTranslateBox = $('callTranslateBox'), callTransOriginal = $('callTransOriginal'), callTransTranslated = $('callTransTranslated');
 const callLangSelect = $('callLangSelect');
@@ -697,6 +701,9 @@ let callTranslationBusy = false;
 let callTranslationQueue = Promise.resolve();
 let currentCallFriend = null;
 let callIsCaller = false;
+let callMediaMode = 'audio';
+let friendToneContext = null;
+let friendRequestsSnapshotInitialized = false;
 
 const UI_ELEMENTS = ['topHeader', 'extraControls', 'chatContainer', 'inputRow', 'status', 'avatar-wrap'];
 function showAppUI() {
@@ -1055,7 +1062,7 @@ bgAudio.addEventListener('play', renderPlaylist); bgAudio.addEventListener('paus
 // Friends (Firestore)
 // ==========================================
 const FR_TEXT = {
-  ar: { friends: 'الأصدقاء', myCode: 'كود الصداقة الخاص بك', codePh: 'كود صديق', requests: 'طلبات الصداقة', list: 'قائمة الأصدقاء', back: '← رجوع', self: 'هذا كودك أنت 🙂', notfound: 'لا يوجد مستخدم بهذا الكود.', already: 'هذا الشخص صديقك بالفعل.', sent: '✅ تم إرسال الطلب.', empty: 'لا يوجد أصدقاء بعد.', accept: 'قبول', decline: 'رفض', call: 'مكالمة', remove: 'حذف', invite: n => `📞 ${n} يتصل بك`, join: 'انضمام', ignore: 'تجاهل', rules: 'تعذر الوصول إلى قاعدة البيانات.', copied: 'تم نسخ الكود ✅', confirmRemove: 'حذف هذا الصديق؟', invited: '✅ تم إرسال الدعوة', wait: 'جارٍ التحميل...' },
+  ar: { friends: 'الأصدقاء', myCode: 'كود الصداقة الخاص بك', codePh: 'كود الصديق أو البريد أو الهاتف (+216...)', requests: 'طلبات الصداقة', list: 'قائمة الأصدقاء', back: '← رجوع', self: 'هذا كودك أنت 🙂', notfound: 'لا يوجد مستخدم بهذا الكود.', already: 'هذا الشخص صديقك بالفعل.', sent: '✅ تم إرسال الطلب.', empty: 'لا يوجد أصدقاء بعد.', accept: 'قبول', decline: 'رفض', call: 'مكالمة', remove: 'حذف', invite: n => `📞 ${n} يتصل بك`, join: 'انضمام', ignore: 'تجاهل', rules: 'تعذر الوصول إلى قاعدة البيانات.', copied: 'تم نسخ الكود ✅', confirmRemove: 'حذف هذا الصديق؟', invited: '✅ تم إرسال الدعوة', wait: 'جارٍ التحميل...' },
   fr: { friends: 'Amis', myCode: 'Votre code ami', codePh: "Code d'un ami", requests: "Demandes d'ami", list: "Liste d'amis", back: '← Retour', self: "C'est votre propre code 🙂", notfound: 'Aucun utilisateur avec ce code.', already: 'Cette personne est déjà votre ami.', sent: '✅ Demande envoyée.', empty: "Aucun ami pour l'instant.", accept: 'Accepter', decline: 'Refuser', call: 'Appel', remove: 'Retirer', invite: n => `📞 ${n} vous appelle`, join: 'Rejoindre', ignore: 'Ignorer', rules: "Base de données inaccessible.", copied: 'Code copié ✅', confirmRemove: 'Retirer cet ami ?', invited: '✅ Invitation envoyée', wait: 'Chargement...' },
   en: { friends: 'Friends', myCode: 'Your friend code', codePh: "Friend's code", requests: 'Friend requests', list: 'Friends', back: '← Back', self: "That's your own code 🙂", notfound: 'No user with this code.', already: 'Already your friend.', sent: '✅ Request sent.', empty: 'No friends yet.', accept: 'Accept', decline: 'Decline', call: 'Call', remove: 'Remove', invite: n => `📞 ${n} is calling you`, join: 'Join', ignore: 'Ignore', rules: 'Cannot reach the database.', copied: 'Code copied ✅', confirmRemove: 'Remove this friend?', invited: '✅ Invitation sent', wait: 'Loading...' }
 };
@@ -1108,7 +1115,8 @@ function renderFriendsUI() {
     const row = frRow(f.name || '?');
     const ch = chatsByFriend[f.uid]; const un = (ch && currentUser) ? (ch['unread_' + currentUser.uid] || 0) : 0;
     row.appendChild(frBtn('💬' + (un ? ' ' + un : ''), un ? '#ef4444' : '#0ea5e9', () => openChat(f)));
-    row.appendChild(frBtn('📞', '#1d4ed8', () => callFriend(f)));
+    row.appendChild(frBtn('📞', '#1d4ed8', () => callFriend(f, 'audio')));
+    row.appendChild(frBtn('📹', '#475569', () => callFriend(f, 'video')));
     row.appendChild(frBtn('✕', '#991b1b', () => removeFriend(f)));
     listEl.appendChild(row);
   });
@@ -1132,6 +1140,28 @@ async function ensureMyCode() {
   }
   throw new Error('Could not allocate a friend code');
 }
+function playFriendRequestTone() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!friendToneContext) friendToneContext = new AudioCtx();
+    if (friendToneContext.state === 'suspended') friendToneContext.resume().catch(() => {});
+    const ctx = friendToneContext, now = ctx.currentTime;
+    [880, 1175].forEach((frequency, index) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, now + index * 0.19);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + index * 0.19 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.19 + 0.16);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now + index * 0.19); osc.stop(now + index * 0.19 + 0.18);
+    });
+  } catch (e) { console.warn('Notification tone unavailable', e); }
+}
+function unlockFriendTone() {
+  try { const AudioCtx = window.AudioContext || window.webkitAudioContext; if (AudioCtx && !friendToneContext) friendToneContext = new AudioCtx(); if (friendToneContext?.state === 'suspended') friendToneContext.resume(); } catch (e) {}
+}
+document.addEventListener('pointerdown', unlockFriendTone, { once: true, passive: true });
 function initFriends() {
   if (friendsReady) return Promise.resolve();
   if (friendsInitPromise) return friendsInitPromise;
@@ -1142,7 +1172,7 @@ function initFriends() {
       await ensureMyCode();
       const me = currentUser.uid;
       friendsUnsubs.push(db.collection('users').doc(me).collection('friends').onSnapshot(s => { friendsCache = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriendsUI(); }, e => { lastFriendsError = e; }));
-      friendsUnsubs.push(db.collection('friend_requests').where('to', '==', me).onSnapshot(s => { requestsCache = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriendsUI(); }, e => { lastFriendsError = e; }));
+      friendsUnsubs.push(db.collection('friend_requests').where('to', '==', me).onSnapshot(s => { const changes = s.docChanges(); if (friendRequestsSnapshotInitialized && changes.some(ch => ch.type === 'added')) playFriendRequestTone(); friendRequestsSnapshotInitialized = true; requestsCache = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriendsUI(); }, e => { lastFriendsError = e; }));
       friendsUnsubs.push(db.collection('invites').where('to', '==', me).onSnapshot(s => {
         s.docChanges().forEach(ch => {
           if (ch.type !== 'added') return;
@@ -1167,23 +1197,43 @@ function initFriends() {
 }
 function teardownFriends() {
   friendsUnsubs.forEach(u => { try { u(); } catch (e) {} });
-  friendsUnsubs = []; friendsReady = false; friendsInitPromise = null; myFriendCode = null;
+  friendsUnsubs = []; friendsReady = false; friendsInitPromise = null; myFriendCode = null; friendRequestsSnapshotInitialized = false;
   if (chatUnsub) { try { chatUnsub(); } catch (e) {} chatUnsub = null; }
   chatsByFriend = {}; chatOpenWith = null; chatMsgsCache = []; $('chatOverlay').style.display = 'none';
   friendsCache = []; requestsCache = []; currentInvite = null; $('inviteToast').style.display = 'none'; renderFriendsUI();
 }
 async function sendFriendRequest(raw) {
-  const code = (raw || '').trim().toUpperCase(); if (!code) return;
-  if (code === myFriendCode) return setFrMsg(frT('self'));
+  const value = (raw || '').trim();
+  if (!value) return;
+  const code = value.toUpperCase();
+  const isFriendCode = /^[A-HJ-NP-Z2-9]{8}$/.test(code);
   try {
-    const c = await db.collection('codes').doc(code).get();
-    if (!c.exists) return setFrMsg(frT('notfound'));
-    const to = c.data().uid;
-    if (friendsCache.some(f => f.uid === to)) return setFrMsg(frT('already'));
-    const incoming = requestsCache.find(r => r.from === to);
-    if (incoming) { await acceptRequest(incoming); return; }
-    await db.collection('friend_requests').doc(currentUser.uid + '_' + to).set({ from: currentUser.uid, fromName: myDisplayName(), to, createdAt: Date.now() });
-    setFrMsg(frT('sent')); $('frAddInput').value = '';
+    if (isFriendCode) {
+      if (code === myFriendCode) return setFrMsg(frT('self'));
+      const c = await db.collection('codes').doc(code).get();
+      if (!c.exists) return setFrMsg(frT('notfound'));
+      const to = c.data().uid;
+      if (friendsCache.some(f => f.uid === to)) return setFrMsg(frT('already'));
+      const incoming = requestsCache.find(r => r.from === to);
+      if (incoming) { await acceptRequest(incoming); return; }
+      await db.collection('friend_requests').doc(currentUser.uid + '_' + to).set({ from: currentUser.uid, fromName: myDisplayName(), to, createdAt: Date.now() });
+      setFrMsg(frT('sent')); $('frAddInput').value = '';
+      return;
+    }
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    const phone = value.replace(/[\s().-]/g, '');
+    const phoneOk = /^\+[1-9]\d{7,14}$/.test(phone);
+    if (!emailOk && !phoneOk) return setFrMsg('اكتب كوداً من 8 أحرف، أو بريداً صحيحاً، أو رقماً دولياً يبدأ بـ +');
+    const token = await currentUser.getIdToken();
+    const response = await fetch(BASE_SERVER_URL + '/friends/request-by-contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ contact: value })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || 'تعذر إرسال الطلب');
+    setFrMsg(data.message || frT('sent'));
+    $('frAddInput').value = '';
   } catch (e) { setFrMsg(frErrText(e)); }
 }
 async function acceptRequest(r) {
@@ -1207,13 +1257,13 @@ async function removeFriend(f) {
     await batch.commit();
   } catch (e) { setFrMsg(frErrText(e)); }
 }
-async function callFriend(f) {
+async function callFriend(f, mode = "audio") {
   const code = "CALL" + Math.random().toString(36).substring(2, 8).toUpperCase();
-  try { await db.collection('invites').add({ from: currentUser.uid, fromName: myDisplayName(), to: f.uid, room: code, createdAt: Date.now() }); } catch (e) { setFrMsg(frErrText(e)); return; }
+  try { await db.collection("invites").add({ from: currentUser.uid, fromName: myDisplayName(), to: f.uid, room: code, mode, createdAt: Date.now() }); } catch (e) { setFrMsg(frErrText(e)); return; }
   currentCallFriend = f;
-  startCall(code, f, true);
+  startCall(code, f, true, mode);
 }
-function showInvite(inv) { currentInvite = inv; $('inviteText').textContent = frT('invite')(inv.fromName || '?'); $('inviteToast').style.display = 'block'; }
+function showInvite(inv) { currentInvite = inv; playFriendRequestTone(); $('inviteText').textContent = frT('invite')(inv.fromName || '?'); $('inviteToast').style.display = 'block'; }
 async function dismissInvite(deleteDoc = true) { const inv = currentInvite; currentInvite = null; $('inviteToast').style.display = 'none'; if (inv && deleteDoc) { try { await db.collection('invites').doc(inv.id).delete(); } catch (e) {} } }
 $('inviteDecline').addEventListener('click', () => dismissInvite());
 $('inviteJoin').addEventListener('click', async () => {
@@ -1221,9 +1271,10 @@ $('inviteJoin').addEventListener('click', async () => {
   await dismissInvite();
   const friend = friendsCache.find(f => f.uid === inv.from) || { uid: inv.from, name: inv.fromName };
   currentCallFriend = friend;
-  startCall(inv.room, friend, false);
+  startCall(inv.room, friend, false, inv.mode || 'audio');
 });
 $('btnFriends').addEventListener('click', async () => {
+  unlockFriendTone();
   $('landingOverlay').style.display = 'none'; $('friendsOverlay').style.display = 'flex';
   applyFriendsLang(); renderFriendsUI();
   if (!friendsReady) { setFrMsg(frT('wait')); try { await initFriends(); setFrMsg(''); } catch (e) { setFrMsg(frErrText(e)); } } else { setFrMsg(''); }
@@ -1580,6 +1631,7 @@ function processChatVoiceSegment(blob, durationMs = 0) {
       formData.append('target_lang', targetLangSnapshot);
       formData.append('language', (senderSnapshot.lang || '').toLowerCase());
       formData.append('duration_ms', String(Math.max(0, durationMs)));
+      formData.append('messenger_mode', 'true');
       const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
@@ -1932,13 +1984,20 @@ async function handleRtcIce(candidate) {
 async function startVideoCall(isCaller = false) {
   if (!localStream) {
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      localStream = await navigator.mediaDevices.getUserMedia({
+        video: callMediaMode === 'video' ? { facingMode: 'user' } : false,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
       callLocalVideo.srcObject = localStream;
-      isCameraOn = true; callCamBtn.classList.remove('off');
+      callLocalVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
+      callRemoteVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
+      callRemoteAudio.style.display = callMediaMode === 'video' ? 'none' : 'block';
+      callCamBtn.style.display = callMediaMode === 'video' ? 'flex' : 'none';
+      isCameraOn = callMediaMode === 'video';
       isWebRtcMicOn = true; callMicBtn.classList.remove('off');
       localStream.getAudioTracks().forEach(t => t.enabled = true);
     } catch (err) {
-      callStatus.textContent = '⚠️ تعذر الوصول للكاميرا/المايك';
+      callStatus.textContent = '⚠️ تعذر الوصول للميكروفون' + (callMediaMode === 'video' ? ' أو الكاميرا' : '');
       return;
     }
   }
@@ -1948,33 +2007,40 @@ async function startVideoCall(isCaller = false) {
       { urls: 'turn:global.relay.metered.ca:80', username: '4201486c5fb862688f36878e', credential: 'r55gTJrk5t/MiLew' },
       { urls: 'turn:global.relay.metered.ca:443', username: '4201486c5fb862688f36878e', credential: 'r55gTJrk5t/MiLew' }
     ];
-    pc = new RTCPeerConnection({ iceServers: iceServers });
+    pc = new RTCPeerConnection({ iceServers });
     localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
     pc.ontrack = (event) => {
       const stream = event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
-      callRemoteVideo.srcObject = stream;
       remoteAudioStream = stream;
-      callRemoteVideo.muted = isCallTranslating;
-      callRemoteVideo.play().catch(e => {});
+      if (callMediaMode === 'video') {
+        callRemoteVideo.srcObject = stream; callRemoteVideo.muted = isCallTranslating;
+        callRemoteVideo.play().catch(() => {});
+      } else {
+        callRemoteAudio.srcObject = stream; callRemoteAudio.muted = isCallTranslating;
+        callRemoteAudio.play().catch(() => {});
+      }
       callStatus.textContent = '✅ المكالمة جارية';
       if (isCallTranslating && !audioRecorder) startRemoteAudioCapture();
     };
-    pc.onicecandidate = (event) => { if (event.candidate && ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'rtc-ice', candidate: event.candidate })); } };
+    pc.onicecandidate = (event) => { if (event.candidate && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'rtc-ice', candidate: event.candidate })); };
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
-        callStatus.textContent = '⚠️ إعادة الاتصال...';
-        pc.restartIce();
-        if(isCaller) pc.createOffer({iceRestart: true}).then(offer => { pc.setLocalDescription(offer); ws.send(JSON.stringify({ type: 'rtc-offer', offer: offer })); });
+      if (!pc) return;
+      if (pc.iceConnectionState === 'failed') {
+        callStatus.textContent = '⚠️ تعذر إنشاء مسار الاتصال؛ أعد المحاولة';
+      } else if (pc.iceConnectionState === 'disconnected') {
+        callStatus.textContent = '⚠️ انقطع الاتصال مؤقتاً؛ جارٍ استعادته';
       }
     };
   }
-  if (isCaller) {
+  if (isCaller && pc.signalingState === 'stable') {
     const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-    ws.send(JSON.stringify({ type: 'rtc-offer', offer: offer })); callStatus.textContent = '📡 جاري طلب الاتصال...';
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'rtc-offer', offer }));
+    callStatus.textContent = callMediaMode === 'audio' ? '📞 جارٍ طلب المكالمة الصوتية...' : '📹 جارٍ طلب مكالمة الفيديو...';
   }
 }
-async function startCall(roomCode, friend, isCaller = false) {
+async function startCall(roomCode, friend, isCaller = false, mode = 'audio') {
   callIsCaller = isCaller;
+  callMediaMode = mode === 'video' ? 'video' : 'audio';
   currentRoomCode = String(roomCode).toUpperCase();
   myLang = langA.value || 'ar';
   shouldReconnect = true; hasJoinedOnce = false;
@@ -1985,7 +2051,12 @@ async function startCall(roomCode, friend, isCaller = false) {
   callStatus.textContent = '⏳ جاري الاتصال...';
   callTranslateBox.style.display = 'none';
   callRemoteVideo.srcObject = null;
-  callRemoteVideo.muted = false;
+  callRemoteAudio.srcObject = null;
+  callRemoteVideo.muted = false; callRemoteAudio.muted = false;
+  callRemoteVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
+  callRemoteAudio.style.display = callMediaMode === 'video' ? 'none' : 'block';
+  callLocalVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
+  callCamBtn.style.display = callMediaMode === 'video' ? 'flex' : 'none';
   remoteAudioStream = null;
   isCallTranslating = false; callTransBtn.classList.remove('active');
   if (!_chLangPopulated) {
@@ -2002,7 +2073,8 @@ function endCall() {
   stopPing();
   if (ws) { ws.close(); ws = null; }
   if (pc) { pc.close(); pc = null; }
-  callRemoteVideo.muted = false;
+  callRemoteVideo.muted = false; callRemoteAudio.muted = false;
+  callRemoteAudio.srcObject = null;
   remoteAudioStream = null;
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   if (localRecorder && localRecorder.state === 'recording') localRecorder.stop();
@@ -2045,7 +2117,7 @@ async function startCallTranslation() {
   try {
     // لا نطلب ميكروفونك: نسجل الصوت الوارد من الطرف الآخر عبر WebRTC فقط.
     isCallTranslating = true;
-    callRemoteVideo.muted = true; // سماع صوت المترجم فقط
+    callRemoteVideo.muted = true; callRemoteAudio.muted = true; // سماع صوت المترجم فقط
     callTransBtn.classList.add('active');
     callTranslateBox.style.display = 'flex';
     callTransOriginal.textContent = '...';
@@ -2186,7 +2258,7 @@ function stopCallTranslation() {
   if (audioRecorder && audioRecorder.state !== 'inactive') { try { audioRecorder.stop(); } catch (e) {} }
   audioRecorder = null;
   if (translationAudioCtx) { const ctx = translationAudioCtx; translationAudioCtx = null; try { if (ctx.state !== 'closed') ctx.close(); } catch (e) {} }
-  callRemoteVideo.muted = false; // الرجوع لصوت الهاتف الأصلي
+  callRemoteVideo.muted = false; callRemoteAudio.muted = false; // الرجوع لصوت الهاتف الأصلي
   callTransBtn.classList.remove('active');
   callTranslateBox.style.display = 'none';
   stopAudio(); // إيقاف أي جملة مترجمة ما زالت تعمل

@@ -159,6 +159,67 @@ def verify_firebase_id_token(token: str):
         issuer=f"https://securetoken.google.com/{FIREBASE_PROJECT_ID}",
     )
 
+
+_firebase_admin_app = None
+
+def get_firebase_admin():
+    global _firebase_admin_app
+    import firebase_admin
+    from firebase_admin import credentials
+    if _firebase_admin_app is None:
+        raw = os.getenv('FIREBASE_SERVICE_ACCOUNT_JSON', '').strip()
+        if not raw:
+            raise RuntimeError('FIREBASE_SERVICE_ACCOUNT_JSON is not configured')
+        service_account = json.loads(raw)
+        if service_account.get('project_id') != FIREBASE_PROJECT_ID:
+            raise RuntimeError('Service account must belong to chat-core-app')
+        try:
+            _firebase_admin_app = firebase_admin.get_app()
+        except ValueError:
+            _firebase_admin_app = firebase_admin.initialize_app(credentials.Certificate(service_account))
+    return _firebase_admin_app
+
+class FriendContactRequest(BaseModel):
+    contact: str
+
+@app.post('/friends/request-by-contact')
+async def friend_request_by_contact(req: FriendContactRequest, authorization: str = Header(default='')):
+    if not authorization.startswith('Bearer '):
+        raise HTTPException(401, 'يلزم تسجيل الدخول.')
+    try:
+        identity = await asyncio.to_thread(verify_firebase_id_token, authorization[7:].strip())
+    except Exception:
+        raise HTTPException(401, 'جلسة الدخول غير صالحة؛ أعد تسجيل الدخول.')
+    requester_uid = str(identity.get('user_id') or identity.get('sub') or '')
+    contact = (req.contact or '').strip()
+    is_email = bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', contact))
+    phone = re.sub(r'[\s().-]', '', contact)
+    is_phone = bool(re.fullmatch(r'\+[1-9]\d{7,14}', phone))
+    if not requester_uid or (not is_email and not is_phone):
+        raise HTTPException(400, 'أدخل بريداً صحيحاً أو رقماً دولياً يبدأ بعلامة +.')
+    try:
+        admin_app = await asyncio.to_thread(get_firebase_admin)
+        from firebase_admin import auth as fauth, firestore
+        if is_email:
+            target = await asyncio.to_thread(fauth.get_user_by_email, contact.lower(), app=admin_app)
+        else:
+            target = await asyncio.to_thread(fauth.get_user_by_phone_number, phone, app=admin_app)
+        if target.uid != requester_uid:
+            db_admin = firestore.client(app=admin_app)
+            friend_ref = db_admin.collection('users').document(requester_uid).collection('friends').document(target.uid)
+            exists = await asyncio.to_thread(friend_ref.get)
+            if not exists.exists:
+                ref = db_admin.collection('friend_requests').document(requester_uid + '_' + target.uid)
+                await asyncio.to_thread(ref.set, {'from': requester_uid, 'fromName': (identity.get('name') or identity.get('email') or 'User')[:80], 'to': target.uid, 'createdAt': int(time.time() * 1000)})
+    except Exception as exc:
+        from firebase_admin import auth as fauth
+        if not isinstance(exc, fauth.UserNotFoundError):
+            log.exception('Private friend contact lookup failed')
+            if 'FIREBASE_SERVICE_ACCOUNT_JSON' in str(exc) or 'service account' in str(exc).lower():
+                raise HTTPException(503, 'ميزة البحث بالبريد والهاتف تحتاج إعداد Firebase Admin مرة واحدة في Render.')
+            raise HTTPException(502, 'تعذر تنفيذ طلب الصداقة حالياً.')
+    return {'ok': True, 'message': 'إذا كان الحساب مسجلاً بهذا البريد أو الرقم، فقد أُرسل طلب الصداقة.'}
+
 @app.post("/media/signature")
 async def media_signature(authorization: str = Header(default="")):
     """Issue a short-lived Cloudinary upload signature only to authenticated Firebase users."""
@@ -278,7 +339,7 @@ async def tts_endpoint(req: TTSRequest):
     except Exception as e: raise HTTPException(502,f"TTS failed: {str(e)[:180]}")
 
 @app.post("/transcribe")
-async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0)):
+async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0), messenger_mode: bool=Form(False)):
     started=time.monotonic()
     name=(file.filename or "audio.webm").lower()
     ctype=(file.content_type or "").lower()
@@ -346,6 +407,32 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
             src = detected or src or "ar"
             log.info("TRANSCRIBE deepgram_quota_fallback_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
         if not original: return {"original":"","translated":"","reason":"no_speech"}
+        if messenger_mode:
+            # Port the Chat-Core speech-quality gate to Messenger only.
+            if duration_ms and duration_ms < 400:
+                return {"original":"","translated":"","reason":"too_short"}
+            if len(original.strip()) < 2:
+                return {"original":"","translated":"","reason":"empty"}
+            blacklist = (
+                "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية",
+                "الموضوعات في الوصف", "اشتركوا في القناة", "شكراً لكم", "شكرا لكم",
+                "Thank you for watching", "Subscribe to", "Amara.org", "ترجمة"
+            )
+            if any(term.lower() in original.lower() for term in blacklist):
+                return {"original":"","translated":"","reason":"hallucination"}
+            segments = getattr(result, "segments", None) if "result" in locals() else None
+            if segments:
+                probabilities = []
+                for segment in segments:
+                    if isinstance(segment, dict):
+                        probability = segment.get("no_speech_prob")
+                    else:
+                        probability = getattr(segment, "no_speech_prob", None)
+                    if probability is not None:
+                        try: probabilities.append(float(probability))
+                        except (TypeError, ValueError): pass
+                if probabilities and all(value > 0.6 for value in probabilities):
+                    return {"original":"","translated":"","reason":"no_speech"}
         target=(target_lang or "ar").lower()
         log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
         translated=await translate_text(original,src,target) if target!=src else original
@@ -373,7 +460,7 @@ async def messenger_transcribe_endpoint(
 ):
     """Dedicated Messenger route; reuses the tested stateless transcription pipeline."""
     log.info("MESSENGER_TRANSCRIBE request received")
-    return await transcribe_endpoint(file, target_lang, language, duration_ms)
+    return await transcribe_endpoint(file, target_lang, language, duration_ms, True)
 
 class Rooms:
     def __init__(self): self.rooms={}; self.lock=asyncio.Lock()
