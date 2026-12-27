@@ -2,16 +2,13 @@ import os
 import asyncio
 import logging
 import re
-from typing import Literal
 
 import httpx
 
 logger = logging.getLogger("ai_router")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT, MAX_RETRIES = 40, 2
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
-DEFAULT_OPENROUTER_MODEL = "openrouter/auto"
 GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 RETIRED_GROQ_MODELS = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}
 
@@ -78,43 +75,15 @@ async def _groq(messages, model=None, **kwargs):
     data["_provider"], data["_model"] = "groq", selected_model
     return data
 
-async def _openrouter(messages, model=None, **kwargs):
-    key = _env("OPENROUTER_API_KEY")
-    if not key:
-        raise RuntimeError("OPENROUTER_API_KEY missing")
-    selected_model = model or _env("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
-    headers = {"Authorization": f"Bearer {key}",
-               "HTTP-Referer": _env("APP_REFERER", "https://call-assist.app"),
-               "X-Title": "Call-Assist"}
-    data = await _post(OPENROUTER_URL, headers,
-                       _payload(messages, selected_model, **kwargs), "OpenRouter")
-    data["_provider"], data["_model"] = "openrouter", selected_model
-    return data
-
-async def call_ai(messages, provider: Literal["auto", "groq", "openrouter"] = None, **kwargs):
+async def call_ai(messages, provider: str = "groq", **kwargs):
     """
-    Groq is the default provider. OpenRouter is never contacted automatically
-    unless OPENROUTER_FALLBACK_ENABLED=true is explicitly set in the service
-    environment. It remains available for an explicit provider="openrouter"
-    call, but normal app requests do not depend on it.
+    Groq-only provider router. Translation and vision requests use Groq;
+    speech recognition fallback is handled separately by Deepgram.
     """
     selected = (provider or "groq").lower()
-    if selected == "groq":
-        return await _groq(messages, **kwargs)
-    if selected == "openrouter":
-        return await _openrouter(messages, **kwargs)
-    if selected != "auto":
+    if selected not in ("groq", "auto"):
         raise ValueError(f"Unsupported AI provider: {provider}")
-
-    try:
-        return await _groq(messages, **kwargs)
-    except Exception as groq_error:
-        fallback_enabled = _env("OPENROUTER_FALLBACK_ENABLED", "false").lower() in ("1", "true", "yes", "on")
-        if not fallback_enabled or not _env("OPENROUTER_API_KEY"):
-            logger.error("Groq failed; automatic OpenRouter fallback is disabled: %s", str(groq_error)[:220])
-            raise
-        logger.warning("Groq failed; optional OpenRouter fallback is enabled: %s", str(groq_error)[:220])
-        return await _openrouter(messages, **kwargs)
+    return await _groq(messages, **kwargs)
 
 def extract_text(response):
     try:

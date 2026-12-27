@@ -138,7 +138,7 @@ class TranslateRequest(BaseModel):
 @app.get("/")
 @app.get("/health")
 async def health():
-    return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq_primary", "groq_key": bool(os.getenv("GROQ_API_KEY")), "openrouter_key_configured": bool(os.getenv("OPENROUTER_API_KEY")), "openrouter_fallback_enabled": os.getenv("OPENROUTER_FALLBACK_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")}
+    return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq_only", "groq_key": bool(os.getenv("GROQ_API_KEY")), "deepgram_key": bool(os.getenv("DEEPGRAM_API_KEY"))}
 
 @app.get("/health/groq")
 async def health_groq():
@@ -264,17 +264,19 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
         if not os.getenv("GROQ_API_KEY"):
             raise HTTPException(503, "GROQ_API_KEY غير مضبوط على الخادم.")
         client = AsyncOpenAI(base_url=GROQ_BASE, api_key=os.getenv("GROQ_API_KEY"), timeout=120)
+        src = (language or "").lower()
         try:
             with open(audio_path, "rb") as audio:
                 args = {
-                    "model": "whisper-large-v3",
+                    "model": os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3"),
                     "file": audio,
                     "response_format": "verbose_json",
                     "temperature": 0.0,
                 }
                 if language and language.lower() in WHISPER_LANG_CODES:
                     args["language"] = language.lower()
-                result = await client.audio.transcriptions.create(**args)
+                # Reuse the rate-aware serialized Whisper request helper.
+                result = await groq_whisper_create(client, args)
             original = (getattr(result, "text", "") or "").strip()
             detected = (getattr(result, "language", "") or language or "ar").lower()
             aliases = {
