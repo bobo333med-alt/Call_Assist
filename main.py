@@ -278,7 +278,7 @@ async def tts_endpoint(req: TTSRequest):
     except Exception as e: raise HTTPException(502,f"TTS failed: {str(e)[:180]}")
 
 @app.post("/transcribe")
-async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0)):
+async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form("ar"), language: str=Form(""), duration_ms: int=Form(0), messenger_mode: bool=Form(False)):
     started=time.monotonic()
     name=(file.filename or "audio.webm").lower()
     ctype=(file.content_type or "").lower()
@@ -346,6 +346,32 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
             src = detected or src or "ar"
             log.info("TRANSCRIBE deepgram_quota_fallback_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
         if not original: return {"original":"","translated":"","reason":"no_speech"}
+        if messenger_mode:
+            # Port the Chat-Core speech-quality gate to Messenger only.
+            if duration_ms and duration_ms < 400:
+                return {"original":"","translated":"","reason":"too_short"}
+            if len(original.strip()) < 2:
+                return {"original":"","translated":"","reason":"empty"}
+            blacklist = (
+                "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية",
+                "الموضوعات في الوصف", "اشتركوا في القناة", "شكراً لكم", "شكرا لكم",
+                "Thank you for watching", "Subscribe to", "Amara.org", "ترجمة"
+            )
+            if any(term.lower() in original.lower() for term in blacklist):
+                return {"original":"","translated":"","reason":"hallucination"}
+            segments = getattr(result, "segments", None) if "result" in locals() else None
+            if segments:
+                probabilities = []
+                for segment in segments:
+                    if isinstance(segment, dict):
+                        probability = segment.get("no_speech_prob")
+                    else:
+                        probability = getattr(segment, "no_speech_prob", None)
+                    if probability is not None:
+                        try: probabilities.append(float(probability))
+                        except (TypeError, ValueError): pass
+                if probabilities and all(value > 0.6 for value in probabilities):
+                    return {"original":"","translated":"","reason":"no_speech"}
         target=(target_lang or "ar").lower()
         log.info("TRANSCRIBE translation_start source=%s target=%s", src, target)
         translated=await translate_text(original,src,target) if target!=src else original
@@ -373,7 +399,7 @@ async def messenger_transcribe_endpoint(
 ):
     """Dedicated Messenger route; reuses the tested stateless transcription pipeline."""
     log.info("MESSENGER_TRANSCRIBE request received")
-    return await transcribe_endpoint(file, target_lang, language, duration_ms)
+    return await transcribe_endpoint(file, target_lang, language, duration_ms, True)
 
 class Rooms:
     def __init__(self): self.rooms={}; self.lock=asyncio.Lock()
