@@ -1161,6 +1161,7 @@ function playFriendRequestTone() {
 function unlockFriendTone() {
   try { const AudioCtx = window.AudioContext || window.webkitAudioContext; if (AudioCtx && !friendToneContext) friendToneContext = new AudioCtx(); if (friendToneContext?.state === 'suspended') friendToneContext.resume(); } catch (e) {}
 }
+document.addEventListener('pointerdown', unlockFriendTone, { once: true, passive: true });
 function initFriends() {
   if (friendsReady) return Promise.resolve();
   if (friendsInitPromise) return friendsInitPromise;
