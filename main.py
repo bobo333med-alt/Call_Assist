@@ -1,4 +1,4 @@
-import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess, re, hmac
+import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess, re
 import httpx
 from typing import Optional, Dict
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header
@@ -180,10 +180,8 @@ async def media_signature(authorization: str = Header(default="")):
     timestamp = int(time.time())
     folder = f"call-assist/users/{uid}"
     signature_payload = f"folder={folder}&timestamp={timestamp}"
-    signature = hmac.new(
-        api_secret.encode("utf-8"),
-        signature_payload.encode("utf-8"),
-        hashlib.sha1,
+    signature = hashlib.sha1(
+        (signature_payload + api_secret).encode("utf-8")
     ).hexdigest()
     return {
         "cloud_name": cloud_name,
