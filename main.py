@@ -174,7 +174,7 @@ async def media_signature(authorization: str = Header(default="")):
         identity = await asyncio.to_thread(verify_firebase_id_token, token)
     except Exception:
         raise HTTPException(401, "انتهت جلسة الدخول أو أن رمز المصادقة غير صالح.")
-    uid = str(identity.get("uid") or "")
+    uid = str(identity.get("user_id") or identity.get("sub") or "")
     if not uid:
         raise HTTPException(401, "تعذر تحديد المستخدم المسجل.")
     timestamp = int(time.time())
