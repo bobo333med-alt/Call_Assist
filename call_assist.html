@@ -665,6 +665,7 @@ let chatMicRecorder = null;
 let chatMicStream = null;
 let chatMicChunks = [];
 let chatMicStartTime = 0;
+let chatMicBusy = false;
 
 let _chLangPopulated = false;
 
@@ -1632,6 +1633,7 @@ function processChatVoiceSegment(blob, durationMs = 0) {
       formData.append('language', (senderSnapshot.lang || '').toLowerCase());
       formData.append('duration_ms', String(Math.max(0, durationMs)));
       formData.append('messenger_mode', 'true');
+      formData.append('translate', 'true');
       const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
@@ -1790,59 +1792,76 @@ if ($('chInput')) {
 if ($('chMic')) {
   $('chMic').addEventListener('click', async () => {
     if (chatTranslationEnabled) { sendChatContinuousSegment(); return; }
-    if (chatMicRecorder && chatMicRecorder.state === 'recording') {
-      chatMicRecorder.stop();
-      $('chMic').classList.remove('recording');
-      $('chStatus').textContent = '⏳ جاري استخراج النص وترجمته...';
+    if (chatMicBusy) {
+      if (chatMicRecorder && chatMicRecorder.state === 'recording') {
+        chatMicRecorder.stop();
+        $('chMic').classList.remove('recording');
+        $('chStatus').textContent = '⏳ جارٍ استخراج الكلام وإرساله...';
+      }
       return;
     }
+    chatMicBusy = true;
+    let stream = null;
     try {
-      chatMicStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-      chatMicRecorder = new MediaRecorder(chatMicStream, { mimeType });
-      chatMicChunks = [];
-      chatMicRecorder.ondataavailable = e => { if (e.data.size > 0) chatMicChunks.push(e.data); };
-      
-      chatMicRecorder.onstop = async () => {
-        chatMicStream.getTracks().forEach(t => t.stop());
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const mimeType = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+      if (!mimeType) throw new Error('صيغة التسجيل غير مدعومة في هذا المتصفح.');
+      const recorder = new MediaRecorder(stream, { mimeType });
+      const chunks = [];
+      chatMicStream = stream;
+      chatMicRecorder = recorder;
+      chatMicChunks = chunks;
+      recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      recorder.onerror = e => {
+        console.error('Messenger microphone recorder error', e);
+        $('chStatus').textContent = '⚠️ حدث خطأ أثناء التسجيل.';
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        if (chatMicStream === stream) chatMicStream = null;
+        if (chatMicRecorder === recorder) chatMicRecorder = null;
         const durationMs = Date.now() - chatMicStartTime;
-        if (durationMs < 500) {
-           $('chStatus').textContent = '⚠️ التسجيل قصير جداً.';
-           return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || mimeType });
+        if (durationMs < 500 || blob.size < 256) {
+          chatMicBusy = false;
+          $('chMic').classList.remove('recording');
+          $('chStatus').textContent = '⚠️ التسجيل قصير أو صامت جداً.';
+          return;
         }
-        const blob = new Blob(chatMicChunks, { type: chatMicRecorder.mimeType });
         const targetLang = $('chLang').value || 'en';
         const formData = new FormData();
-        formData.append('file', blob, 'audio.webm');
+        formData.append('file', blob, 'audio.' + (mimeType.includes('mp4') ? 'mp4' : 'webm'));
         formData.append('target_lang', targetLang);
-        formData.append('language', chatTranslationEnabled ? '' : myLang);
+        formData.append('language', myLang || '');
         formData.append('duration_ms', String(durationMs));
-        
+        formData.append('translate', 'false');
         try {
           const res = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.original && data.original.length > 1) {
-              const voiceText = chatTranslationEnabled ? data.original : data.original;
-              const voiceTranslation = chatTranslationEnabled ? data.translated : '';
-              if (chatTranslationEnabled && !voiceTranslation) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
-              await sendChatMessage(voiceText, voiceTranslation, 'voice');
-            } else {
-              $('chStatus').textContent = '⚠️ لم يتم التعرف على كلام.';
-            }
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+          if (data.original && data.original.length > 1) {
+            await sendChatMessage(data.original, '', 'voice');
           } else {
-            $('chStatus').textContent = '⚠️ حدث خطأ في السيرفر.';
+            $('chStatus').textContent = '⚠️ لم يتم التعرف على كلام؛ حاول التحدث بوضوح لمدة أطول.';
           }
-        } catch(e) {
-          $('chStatus').textContent = '⚠️ تعذر الاتصال بالسيرفر.';
+        } catch (e) {
+          $('chStatus').textContent = '⚠️ تعذر إرسال التسجيل: ' + (e.message || e);
+        } finally {
+          chatMicBusy = false;
+          $('chMic').classList.remove('recording');
         }
       };
-      chatMicRecorder.start();
+      recorder.start();
       chatMicStartTime = Date.now();
       $('chMic').classList.add('recording');
       $('chStatus').textContent = '🎤 جاري التسجيل... اضغط للإيقاف.';
-    } catch(e) {
-      $('chStatus').textContent = '⚠️ تعذر الوصول للمايكروفون.';
+    } catch (e) {
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      chatMicBusy = false;
+      chatMicRecorder = null;
+      chatMicStream = null;
+      $('chMic').classList.remove('recording');
+      $('chStatus').textContent = '⚠️ تعذر بدء الميكروفون: ' + (e.message || e);
     }
   });
 }

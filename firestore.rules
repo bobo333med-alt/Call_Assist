@@ -7,6 +7,101 @@ service cloud.firestore {
       return isAuth() && exists(/databases/$(database)/documents/agents/$(request.auth.uid))
         && get(/databases/$(database)/documents/agents/$(request.auth.uid)).data.role == 'admin';
     }
+    // Messenger-only access rules. Face-to-Face call documents below remain unchanged.
+    match /users/{uid} {
+      allow read: if isAuth() && (
+        request.auth.uid == uid ||
+        exists(/databases/$(database)/documents/users/$(uid)/friends/$(request.auth.uid))
+      );
+      allow create, update: if isOwner(uid);
+      allow delete: if isOwner(uid);
+
+      match /friends/{friendUid} {
+        allow read: if isAuth() && (request.auth.uid == uid || request.auth.uid == friendUid);
+        allow create: if isAuth() && (
+          request.auth.uid == uid ||
+          (request.auth.uid == friendUid &&
+            exists(/databases/$(database)/documents/friend_requests/$(uid + '_' + friendUid)) &&
+            get(/databases/$(database)/documents/friend_requests/$(uid + '_' + friendUid)).data.from == uid &&
+            get(/databases/$(database)/documents/friend_requests/$(uid + '_' + friendUid)).data.to == friendUid)
+        );
+        allow delete: if isAuth() && (
+          request.auth.uid == uid ||
+          (request.auth.uid == friendUid && resource.data.uid == friendUid)
+        );
+        allow update: if false;
+      }
+    }
+
+    match /codes/{code} {
+      allow read: if isAuth();
+      allow create, update: if isAuth() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAuth() && resource.data.uid == request.auth.uid;
+    }
+
+    match /friend_requests/{requestId} {
+      allow read: if isAuth() && (
+        resource.data.from == request.auth.uid || resource.data.to == request.auth.uid
+      );
+      allow create: if isAuth() &&
+        request.resource.data.from == request.auth.uid &&
+        request.resource.data.to is string &&
+        requestId == request.resource.data.from + '_' + request.resource.data.to;
+      allow delete: if isAuth() && (
+        resource.data.from == request.auth.uid || resource.data.to == request.auth.uid
+      );
+      allow update: if false;
+    }
+
+    match /invites/{inviteId} {
+      allow read: if isAuth() && (
+        resource.data.from == request.auth.uid || resource.data.to == request.auth.uid
+      );
+      allow create: if isAuth() &&
+        request.resource.data.from == request.auth.uid &&
+        request.resource.data.to is string &&
+        request.resource.data.room is string &&
+        request.resource.data.mode in ['audio', 'video'];
+      allow delete: if isAuth() && (
+        resource.data.from == request.auth.uid || resource.data.to == request.auth.uid
+      );
+      allow update: if false;
+    }
+
+    match /chats/{chatId} {
+      function isChatMember() {
+        return isAuth() &&
+          resource.data.participants is list &&
+          request.auth.uid in resource.data.participants;
+      }
+      allow read: if isChatMember();
+      allow create: if isAuth() &&
+        request.resource.data.participants is list &&
+        request.resource.data.participants.size() == 2 &&
+        request.auth.uid in request.resource.data.participants;
+      allow update: if isChatMember() &&
+        request.resource.data.participants == resource.data.participants &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'participants', 'lastMessage', 'lastAt',
+          'unread_' + resource.data.participants[0],
+          'unread_' + resource.data.participants[1]
+        ]);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function parentChatHasMember() {
+          return isAuth() &&
+            exists(/databases/$(database)/documents/chats/$(chatId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        }
+        allow read: if parentChatHasMember();
+        allow create: if parentChatHasMember() &&
+          request.resource.data.from == request.auth.uid &&
+          request.resource.data.type in ['text', 'voice', 'file'];
+        allow update, delete: if false;
+      }
+    }
+
     match /agents/{uid} {
       allow read: if isAuth() && (isOwner(uid) || isAdmin());
       allow create: if isOwner(uid) && !request.resource.data.keys().hasAny(['role','pricePerMinute','active']);
