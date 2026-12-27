@@ -688,7 +688,8 @@ if (myLangSel) {
 
 // Call Variables
 let ws = null, wsReconnectTimer = null, pingInterval = null, currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
-let pc = null, localStream = null;
+let pc = null, localStream = null, localStreamRequest = null;
+let callOfferSent = false;
 let iceCandidatesQueue = [];
 let isCameraOn = true;
 let isWebRtcMicOn = true;
@@ -2013,10 +2014,24 @@ async function handleRtcIce(candidate) {
 async function startVideoCall(isCaller = false) {
   if (!localStream) {
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({
-        video: callMediaMode === 'video' ? { facingMode: 'user' } : false,
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
+      // The caller can receive both "joined" and "user_joined"; share one
+      // microphone/camera permission request across overlapping callbacks.
+      if (!localStreamRequest) {
+        localStreamRequest = navigator.mediaDevices.getUserMedia({
+          video: callMediaMode === 'video' ? { facingMode: 'user' } : false,
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+      }
+      try {
+        const acquiredStream = await localStreamRequest;
+        if (!shouldReconnect) {
+          acquiredStream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        localStream = acquiredStream;
+      } finally {
+        localStreamRequest = null;
+      }
       callLocalVideo.srcObject = localStream;
       callLocalVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
       callRemoteVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
@@ -2061,14 +2076,23 @@ async function startVideoCall(isCaller = false) {
       }
     };
   }
-  if (isCaller && pc.signalingState === 'stable') {
-    const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'rtc-offer', offer }));
-    callStatus.textContent = callMediaMode === 'audio' ? '📞 جارٍ طلب المكالمة الصوتية...' : '📹 جارٍ طلب مكالمة الفيديو...';
+  if (isCaller && !callOfferSent && pc.signalingState === 'stable') {
+    callOfferSent = true;
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('إشارة الاتصال غير جاهزة لإرسال طلب المكالمة.');
+      ws.send(JSON.stringify({ type: 'rtc-offer', offer }));
+      callStatus.textContent = callMediaMode === 'audio' ? '📞 جارٍ طلب المكالمة الصوتية...' : '📹 جارٍ طلب مكالمة الفيديو...';
+    } catch (error) {
+      callOfferSent = false;
+      throw error;
+    }
   }
 }
 async function startCall(roomCode, friend, isCaller = false, mode = 'audio') {
   callIsCaller = isCaller;
+  callOfferSent = false;
   callMediaMode = mode === 'video' ? 'video' : 'audio';
   currentRoomCode = String(roomCode).toUpperCase();
   myLang = langA.value || 'ar';
@@ -2098,6 +2122,7 @@ async function startCall(roomCode, friend, isCaller = false, mode = 'audio') {
 }
 function endCall() {
   shouldReconnect = false;
+  callOfferSent = false;
   if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
   stopPing();
   if (ws) { ws.close(); ws = null; }
