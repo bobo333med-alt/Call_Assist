@@ -14,7 +14,7 @@ class MessengerAudioPipelineTests(unittest.TestCase):
         isolated = ast.Module(body=[helper], type_ignores=[])
         namespace = {}
         exec(compile(isolated, "main.py", "exec"), namespace)
-        cls.is_video_upload = namespace["is_video_upload"]
+        cls.is_video_upload = staticmethod(namespace["is_video_upload"])
 
     def test_messenger_audio_webm_is_not_misclassified_as_video(self):
         self.assertFalse(
