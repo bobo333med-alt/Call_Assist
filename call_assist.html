@@ -511,7 +511,7 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
-const firebaseStorage = firebase.storage();
+// Media attachments use Cloudinary; Firebase remains responsible for Auth and Firestore.
 
 let isLoginMode = true, currentUser = null, currentAuthLang = (localStorage.getItem('authLang') || 'ar');
 if (!['ar','fr','en'].includes(currentAuthLang)) currentAuthLang = 'ar';
@@ -1641,31 +1641,61 @@ async function sendChatMessage(overrideText = null, overrideTranslated = null, m
     $('chStatus').textContent = '';
   } catch (e) { $('chStatus').textContent = '⚠️ فشل الإرسال: ' + (e.message || ''); }
 }
+let cloudinaryMediaConfigCache = null;
+async function getCloudinaryMediaConfig() {
+  if (cloudinaryMediaConfigCache) return cloudinaryMediaConfigCache;
+  const response = await fetch('/media/config', { cache: 'no-store' });
+  if (!response.ok) throw new Error('تعذر قراءة إعدادات تخزين الوسائط من الخادم.');
+  const config = await response.json();
+  if (!config.configured || !config.cloud_name || !config.upload_preset) {
+    throw new Error('تخزين المرفقات غير مهيأ بعد. يلزم إعداد CLOUDINARY_CLOUD_NAME و CLOUDINARY_UPLOAD_PRESET في Render.');
+  }
+  cloudinaryMediaConfigCache = config;
+  return config;
+}
+async function uploadToCloudinary(file, config) {
+  const mime = (file.type || '').toLowerCase();
+  const resourceType = mime.startsWith('image/') ? 'image' :
+    (mime.startsWith('video/') || mime.startsWith('audio/') ? 'video' : 'raw');
+  const endpoint = 'https://api.cloudinary.com/v1_1/' +
+    encodeURIComponent(config.cloud_name) + '/' + resourceType + '/upload';
+  const form = new FormData();
+  form.append('file', file);
+  form.append('upload_preset', config.upload_preset);
+  form.append('folder', 'call-assist/chats');
+  const response = await fetch(endpoint, { method: 'POST', body: form });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.secure_url) {
+    throw new Error(result.error?.message || 'فشل رفع الملف إلى خدمة التخزين.');
+  }
+  return { url: result.secure_url, publicId: result.public_id || '', resourceType };
+}
 async function uploadChatFiles(fileList) {
   if (!chatOpenWith || !currentUser || !db) return;
   const files = Array.from(fileList || []);
   if (!files.length) return;
+  const config = await getCloudinaryMediaConfig();
   const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
   await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, chatOpenWith.uid].sort() }, { merge: true });
   for (const file of files) {
-    if (file.size > CHAT_FILE_MAX_BYTES) { $('chStatus').textContent = '⚠️ الحد الأقصى لكل ملف 50 ميغابايت: ' + file.name; continue; }
-    if (!(file.type.startsWith('image/') || file.type.startsWith('video/') || file.type.startsWith('audio/') || /^(application|text)\//.test(file.type) || /\.(pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|odt|ods|mp3|m4a|wav|ogg|webm|aac|flac)$/i.test(file.name))) {
+    const mime = (file.type || '').toLowerCase();
+    const isVideoOrAudio = mime.startsWith('video/') || mime.startsWith('audio/');
+    const maxBytes = isVideoOrAudio ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      $('chStatus').textContent = '⚠️ الحد الأقصى: 50 ميغابايت للفيديو/الصوت و10 ميغابايت للصور والملفات.';
+      continue;
+    }
+    if (!(mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') || /^(application|text)\//.test(mime) || /\.(pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|odt|ods|mp3|m4a|wav|ogg|webm|aac|flac)$/i.test(file.name))) {
       $('chStatus').textContent = '⚠️ نوع الملف غير مدعوم: ' + file.name; continue;
     }
     try {
-      $('chStatus').textContent = '⬆️ رفع ' + file.name + '...';
-      const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, '_').slice(0,120) || 'file';
-      const path = 'chats/' + chatId + '/' + currentUser.uid + '/' + Date.now() + '_' + safeName;
-      const ref = firebaseStorage.ref().child(path);
-      const task = ref.put(file, { contentType: file.type || 'application/octet-stream', customMetadata: { ownerUid: currentUser.uid, chatId } });
-      await new Promise((resolve, reject) => task.on('state_changed', snap => {
-        const pct = Math.round(snap.bytesTransferred / snap.totalBytes * 100);
-        $('chStatus').textContent = '⬆️ ' + file.name + ' — ' + pct + '%';
-      }, reject, resolve));
-      const url = await ref.getDownloadURL(); const now = Date.now();
+      $('chStatus').textContent = '⬆️ رفع ' + file.name + ' إلى التخزين الخارجي...';
+      const uploaded = await uploadToCloudinary(file, config);
+      const now = Date.now();
       await db.collection('chats').doc(chatId).collection('messages').add({
-        from: currentUser.uid, fromName: myDisplayName(), type: 'file', fileUrl: url,
-        storagePath: path, fileName: file.name, contentType: file.type || 'application/octet-stream',
+        from: currentUser.uid, fromName: myDisplayName(), type: 'file', fileUrl: uploaded.url,
+        storageProvider: 'cloudinary', storagePublicId: uploaded.publicId,
+        fileName: file.name, contentType: file.type || 'application/octet-stream',
         size: file.size, fromLang: myLang, createdAt: now
       });
       await db.collection('chats').doc(chatId).set({
@@ -1673,7 +1703,10 @@ async function uploadChatFiles(fileList) {
         lastAt: now, ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
       }, { merge: true });
       $('chStatus').textContent = '✅ تم إرسال ' + file.name;
-    } catch (e) { console.error('File upload failed', e); $('chStatus').textContent = '⚠️ فشل رفع الملف: ' + (e.message || e); }
+    } catch (e) {
+      console.error('Cloudinary file upload failed', e);
+      $('chStatus').textContent = '⚠️ فشل رفع الملف: ' + (e.message || e);
+    }
   }
 }
 
