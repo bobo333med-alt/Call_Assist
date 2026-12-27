@@ -359,7 +359,7 @@ button:focus-visible{outline:2px solid #78eaff!important;outline-offset:3px!impo
       <button id="frCopyCode">📋</button>
     </div>
     <div style="display:flex; gap:8px; margin-bottom: 10px;">
-      <input type="text" id="frAddInput" placeholder="كود صديق" maxlength="8" style="flex:1; text-transform:uppercase; text-align:center; letter-spacing:2px;">
+      <input type="text" id="frAddInput" placeholder="كود الصديق أو البريد أو الهاتف (+216...)" autocomplete="off" style="flex:1; text-align:center;">
       <button id="frAddBtn">➕</button>
     </div>
     <div id="frMsg" style="min-height:16px; font-size:13px; text-align:center;"></div>
@@ -1062,7 +1062,7 @@ bgAudio.addEventListener('play', renderPlaylist); bgAudio.addEventListener('paus
 // Friends (Firestore)
 // ==========================================
 const FR_TEXT = {
-  ar: { friends: 'الأصدقاء', myCode: 'كود الصداقة الخاص بك', codePh: 'كود صديق', requests: 'طلبات الصداقة', list: 'قائمة الأصدقاء', back: '← رجوع', self: 'هذا كودك أنت 🙂', notfound: 'لا يوجد مستخدم بهذا الكود.', already: 'هذا الشخص صديقك بالفعل.', sent: '✅ تم إرسال الطلب.', empty: 'لا يوجد أصدقاء بعد.', accept: 'قبول', decline: 'رفض', call: 'مكالمة', remove: 'حذف', invite: n => `📞 ${n} يتصل بك`, join: 'انضمام', ignore: 'تجاهل', rules: 'تعذر الوصول إلى قاعدة البيانات.', copied: 'تم نسخ الكود ✅', confirmRemove: 'حذف هذا الصديق؟', invited: '✅ تم إرسال الدعوة', wait: 'جارٍ التحميل...' },
+  ar: { friends: 'الأصدقاء', myCode: 'كود الصداقة الخاص بك', codePh: 'كود الصديق أو البريد أو الهاتف (+216...)', requests: 'طلبات الصداقة', list: 'قائمة الأصدقاء', back: '← رجوع', self: 'هذا كودك أنت 🙂', notfound: 'لا يوجد مستخدم بهذا الكود.', already: 'هذا الشخص صديقك بالفعل.', sent: '✅ تم إرسال الطلب.', empty: 'لا يوجد أصدقاء بعد.', accept: 'قبول', decline: 'رفض', call: 'مكالمة', remove: 'حذف', invite: n => `📞 ${n} يتصل بك`, join: 'انضمام', ignore: 'تجاهل', rules: 'تعذر الوصول إلى قاعدة البيانات.', copied: 'تم نسخ الكود ✅', confirmRemove: 'حذف هذا الصديق؟', invited: '✅ تم إرسال الدعوة', wait: 'جارٍ التحميل...' },
   fr: { friends: 'Amis', myCode: 'Votre code ami', codePh: "Code d'un ami", requests: "Demandes d'ami", list: "Liste d'amis", back: '← Retour', self: "C'est votre propre code 🙂", notfound: 'Aucun utilisateur avec ce code.', already: 'Cette personne est déjà votre ami.', sent: '✅ Demande envoyée.', empty: "Aucun ami pour l'instant.", accept: 'Accepter', decline: 'Refuser', call: 'Appel', remove: 'Retirer', invite: n => `📞 ${n} vous appelle`, join: 'Rejoindre', ignore: 'Ignorer', rules: "Base de données inaccessible.", copied: 'Code copié ✅', confirmRemove: 'Retirer cet ami ?', invited: '✅ Invitation envoyée', wait: 'Chargement...' },
   en: { friends: 'Friends', myCode: 'Your friend code', codePh: "Friend's code", requests: 'Friend requests', list: 'Friends', back: '← Back', self: "That's your own code 🙂", notfound: 'No user with this code.', already: 'Already your friend.', sent: '✅ Request sent.', empty: 'No friends yet.', accept: 'Accept', decline: 'Decline', call: 'Call', remove: 'Remove', invite: n => `📞 ${n} is calling you`, join: 'Join', ignore: 'Ignore', rules: 'Cannot reach the database.', copied: 'Code copied ✅', confirmRemove: 'Remove this friend?', invited: '✅ Invitation sent', wait: 'Loading...' }
 };
@@ -1203,17 +1203,37 @@ function teardownFriends() {
   friendsCache = []; requestsCache = []; currentInvite = null; $('inviteToast').style.display = 'none'; renderFriendsUI();
 }
 async function sendFriendRequest(raw) {
-  const code = (raw || '').trim().toUpperCase(); if (!code) return;
-  if (code === myFriendCode) return setFrMsg(frT('self'));
+  const value = (raw || '').trim();
+  if (!value) return;
+  const code = value.toUpperCase();
+  const isFriendCode = /^[A-HJ-NP-Z2-9]{8}$/.test(code);
   try {
-    const c = await db.collection('codes').doc(code).get();
-    if (!c.exists) return setFrMsg(frT('notfound'));
-    const to = c.data().uid;
-    if (friendsCache.some(f => f.uid === to)) return setFrMsg(frT('already'));
-    const incoming = requestsCache.find(r => r.from === to);
-    if (incoming) { await acceptRequest(incoming); return; }
-    await db.collection('friend_requests').doc(currentUser.uid + '_' + to).set({ from: currentUser.uid, fromName: myDisplayName(), to, createdAt: Date.now() });
-    setFrMsg(frT('sent')); $('frAddInput').value = '';
+    if (isFriendCode) {
+      if (code === myFriendCode) return setFrMsg(frT('self'));
+      const c = await db.collection('codes').doc(code).get();
+      if (!c.exists) return setFrMsg(frT('notfound'));
+      const to = c.data().uid;
+      if (friendsCache.some(f => f.uid === to)) return setFrMsg(frT('already'));
+      const incoming = requestsCache.find(r => r.from === to);
+      if (incoming) { await acceptRequest(incoming); return; }
+      await db.collection('friend_requests').doc(currentUser.uid + '_' + to).set({ from: currentUser.uid, fromName: myDisplayName(), to, createdAt: Date.now() });
+      setFrMsg(frT('sent')); $('frAddInput').value = '';
+      return;
+    }
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    const phone = value.replace(/[\s().-]/g, '');
+    const phoneOk = /^\+[1-9]\d{7,14}$/.test(phone);
+    if (!emailOk && !phoneOk) return setFrMsg('اكتب كوداً من 8 أحرف، أو بريداً صحيحاً، أو رقماً دولياً يبدأ بـ +');
+    const token = await currentUser.getIdToken();
+    const response = await fetch(BASE_SERVER_URL + '/friends/request-by-contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ contact: value })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || 'تعذر إرسال الطلب');
+    setFrMsg(data.message || frT('sent'));
+    $('frAddInput').value = '';
   } catch (e) { setFrMsg(frErrText(e)); }
 }
 async function acceptRequest(r) {
