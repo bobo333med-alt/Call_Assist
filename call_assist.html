@@ -1610,6 +1610,7 @@ function processChatVoiceSegment(blob, durationMs = 0) {
       formData.append('target_lang', targetLangSnapshot);
       formData.append('language', (senderSnapshot.lang || '').toLowerCase());
       formData.append('duration_ms', String(Math.max(0, durationMs)));
+      formData.append('messenger_mode', 'true');
       const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
