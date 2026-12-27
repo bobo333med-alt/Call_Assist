@@ -1,7 +1,7 @@
 import os, json, time, asyncio, tempfile, logging, secrets, hashlib, subprocess, re
 import httpx
 from typing import Optional, Dict
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -139,6 +139,57 @@ class TranslateRequest(BaseModel):
 @app.get("/health")
 async def health():
     return {"ok": True, "status": "Call-Assist Backend is Running", "ai_provider": "groq_only", "groq_key": bool(os.getenv("GROQ_API_KEY")), "deepgram_key": bool(os.getenv("DEEPGRAM_API_KEY"))}
+
+FIREBASE_PROJECT_ID = "chat-core-app"
+FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+_firebase_jwks_client = None
+
+def verify_firebase_id_token(token: str):
+    """Verify the Firebase ID token against Google's rotating Secure Token keys."""
+    global _firebase_jwks_client
+    import jwt
+    if _firebase_jwks_client is None:
+        _firebase_jwks_client = jwt.PyJWKClient(FIREBASE_JWKS_URL, cache_keys=True)
+    signing_key = _firebase_jwks_client.get_signing_key_from_jwt(token)
+    return jwt.decode(
+        token,
+        signing_key.key,
+        algorithms=["RS256"],
+        audience=FIREBASE_PROJECT_ID,
+        issuer=f"https://securetoken.google.com/{FIREBASE_PROJECT_ID}",
+    )
+
+@app.post("/media/signature")
+async def media_signature(authorization: str = Header(default="")):
+    """Issue a short-lived Cloudinary upload signature only to authenticated Firebase users."""
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
+    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+    if not (cloud_name and api_key and api_secret):
+        raise HTTPException(503, "خدمة تخزين الوسائط غير مهيأة على الخادم.")
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "يلزم تسجيل الدخول لإرسال المرفقات.")
+    token = authorization[7:].strip()
+    try:
+        identity = await asyncio.to_thread(verify_firebase_id_token, token)
+    except Exception:
+        raise HTTPException(401, "انتهت جلسة الدخول أو أن رمز المصادقة غير صالح.")
+    uid = str(identity.get("user_id") or identity.get("sub") or "")
+    if not uid:
+        raise HTTPException(401, "تعذر تحديد المستخدم المسجل.")
+    timestamp = int(time.time())
+    folder = f"call-assist/users/{uid}"
+    signature_payload = f"folder={folder}&timestamp={timestamp}"
+    signature = hashlib.sha1(
+        (signature_payload + api_secret).encode("utf-8")
+    ).hexdigest()
+    return {
+        "cloud_name": cloud_name,
+        "api_key": api_key,
+        "timestamp": timestamp,
+        "folder": folder,
+        "signature": signature,
+    }
 
 @app.get("/health/groq")
 async def health_groq():
