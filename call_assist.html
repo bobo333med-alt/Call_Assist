@@ -688,7 +688,8 @@ if (myLangSel) {
 
 // Call Variables
 let ws = null, wsReconnectTimer = null, pingInterval = null, currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
-let pc = null, localStream = null;
+let pc = null, localStream = null, localStreamRequest = null;
+let callOfferSent = false;
 let iceCandidatesQueue = [];
 let isCameraOn = true;
 let isWebRtcMicOn = true;
@@ -1632,6 +1633,7 @@ function processChatVoiceSegment(blob, durationMs = 0) {
       formData.append('language', (senderSnapshot.lang || '').toLowerCase());
       formData.append('duration_ms', String(Math.max(0, durationMs)));
       formData.append('messenger_mode', 'true');
+      formData.append('translate', 'true');
       const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
@@ -1666,14 +1668,15 @@ async function translateFriendText(text, targetLang) {
   if (!response.ok || !data.translated) throw new Error(data.detail || 'تعذرت الترجمة');
   return data.translated;
 }
-async function sendChatMessage(overrideText = null, overrideTranslated = null, messageType = 'text') {
+async function sendChatMessage(overrideText = null, overrideTranslated = null, messageType = 'text', translationEnabledOverride = null) {
   const text = (overrideText !== null ? String(overrideText) : ($('chInput').value || '')).trim();
   if (!text || !chatOpenWith || !db || !currentUser) return;
   if (messageType === 'text') $('chInput').value = '';
   $('chStatus').textContent = '⏳ جاري الإرسال...';
   const targetLang = $('chLang').value || 'en';
+  const shouldTranslate = translationEnabledOverride === null ? chatTranslationEnabled : Boolean(translationEnabledOverride);
   let translated = overrideTranslated || '';
-  if (chatTranslationEnabled && !translated && targetLang !== myLang) {
+  if (shouldTranslate && !translated && targetLang !== myLang) {
     try { translated = await translateFriendText(text, targetLang); }
     catch (e) { $('chStatus').textContent = '⚠️ فشلت الترجمة ولم يُرسل الصوت: ' + e.message; return; }
   }
@@ -1786,7 +1789,7 @@ if ($('chInput')) {
   });
 }
 
-// Chat Voice Recording
+// Chat Voice Recording — isolated per-recording state prevents stream/chunk races.
 if ($('chMic')) {
   $('chMic').addEventListener('click', async () => {
     if (chatTranslationEnabled) { sendChatContinuousSegment(); return; }
@@ -1796,57 +1799,84 @@ if ($('chMic')) {
       $('chStatus').textContent = '⏳ جاري استخراج النص وترجمته...';
       return;
     }
+    const translateVoice = chatTranslationEnabled;
+    let stream = null;
     try {
-      chatMicStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-      chatMicRecorder = new MediaRecorder(chatMicStream, { mimeType });
-      chatMicChunks = [];
-      chatMicRecorder.ondataavailable = e => { if (e.data.size > 0) chatMicChunks.push(e.data); };
-      
-      chatMicRecorder.onstop = async () => {
-        chatMicStream.getTracks().forEach(t => t.stop());
-        const durationMs = Date.now() - chatMicStartTime;
-        if (durationMs < 500) {
-           $('chStatus').textContent = '⚠️ التسجيل قصير جداً.';
-           return;
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      const mimeType = [
+        'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'
+      ].find(type => MediaRecorder.isTypeSupported(type));
+      if (!mimeType) throw new Error('صيغة التسجيل الصوتي غير مدعومة في هذا المتصفح.');
+
+      const chunks = [];
+      const startedAt = Date.now();
+      const recorder = new MediaRecorder(stream, { mimeType });
+      chatMicStream = stream;
+      chatMicRecorder = recorder;
+      chatMicChunks = chunks;
+      chatMicStartTime = startedAt;
+
+      recorder.ondataavailable = event => {
+        if (event.data && event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        stream.getTracks().forEach(track => track.stop());
+        if (chatMicRecorder === recorder) {
+          chatMicRecorder = null; chatMicStream = null; chatMicChunks = [];
         }
-        const blob = new Blob(chatMicChunks, { type: chatMicRecorder.mimeType });
-        const targetLang = $('chLang').value || 'en';
+        $('chMic').classList.remove('recording');
+        $('chStatus').textContent = '⚠️ حدث خطأ في تسجيل الصوت؛ أعد المحاولة.';
+      };
+      recorder.onstop = async () => {
+        const durationMs = Date.now() - startedAt;
+        const blob = new Blob(chunks, { type: recorder.mimeType || mimeType });
+        stream.getTracks().forEach(track => track.stop());
+        if (chatMicRecorder === recorder) {
+          chatMicRecorder = null; chatMicStream = null; chatMicChunks = [];
+        }
+        $('chMic').classList.remove('recording');
+
+        if (durationMs < 500 || blob.size < 256) {
+          $('chStatus').textContent = '⚠️ التسجيل قصير جداً أو لا يحتوي على صوت.';
+          return;
+        }
+
         const formData = new FormData();
-        formData.append('file', blob, 'audio.webm');
-        formData.append('target_lang', targetLang);
-        formData.append('language', chatTranslationEnabled ? '' : myLang);
+        formData.append('file', blob, 'friend-voice.webm');
+        formData.append('target_lang', $('chLang').value || 'en');
+        formData.append('language', translateVoice ? '' : (myLang || ''));
         formData.append('duration_ms', String(durationMs));
-        
+        formData.append('translate', String(translateVoice));
+
         try {
-          const res = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.original && data.original.length > 1) {
-              const voiceText = chatTranslationEnabled ? data.original : data.original;
-              const voiceTranslation = chatTranslationEnabled ? data.translated : '';
-              if (chatTranslationEnabled && !voiceTranslation) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
-              await sendChatMessage(voiceText, voiceTranslation, 'voice');
-            } else {
-              $('chStatus').textContent = '⚠️ لم يتم التعرف على كلام.';
-            }
-          } else {
-            $('chStatus').textContent = '⚠️ حدث خطأ في السيرفر.';
+          const response = await fetch(MESSENGER_TRANSCRIBE_URL, { method: 'POST', body: formData });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
+          const original = (data.original || '').trim();
+          if (!original) throw new Error('لم يتم التعرف على الكلام؛ تحدث بوضوح ثم أعد المحاولة.');
+          const voiceTranslation = translateVoice ? (data.translated || '').trim() : '';
+          if (translateVoice && !voiceTranslation) {
+            throw new Error('لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.');
           }
-        } catch(e) {
-          $('chStatus').textContent = '⚠️ تعذر الاتصال بالسيرفر.';
+          await sendChatMessage(original, voiceTranslation, 'voice', translateVoice);
+          $('chStatus').textContent = '✅ تم إرسال الرسالة الصوتية' + (translateVoice ? ' مترجمة.' : '.');
+        } catch (error) {
+          $('chStatus').textContent = '⚠️ تعذر إرسال الرسالة الصوتية: ' + (error.message || error);
         }
       };
-      chatMicRecorder.start();
-      chatMicStartTime = Date.now();
+
+      recorder.start();
       $('chMic').classList.add('recording');
-      $('chStatus').textContent = '🎤 جاري التسجيل... اضغط للإيقاف.';
-    } catch(e) {
-      $('chStatus').textContent = '⚠️ تعذر الوصول للمايكروفون.';
+      $('chStatus').textContent = '🎤 جاري التسجيل... اضغط لإيقاف التسجيل والإرسال.';
+    } catch (error) {
+      if (stream) stream.getTracks().forEach(track => track.stop());
+      $('chMic').classList.remove('recording');
+      $('chStatus').textContent = '⚠️ تعذر الوصول إلى الميكروفون: ' + (error.message || error);
     }
   });
 }
-
 // ==========================================
 // Core Functions
 // ==========================================
@@ -1984,10 +2014,24 @@ async function handleRtcIce(candidate) {
 async function startVideoCall(isCaller = false) {
   if (!localStream) {
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({
-        video: callMediaMode === 'video' ? { facingMode: 'user' } : false,
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
+      // The caller can receive both "joined" and "user_joined"; share one
+      // microphone/camera permission request across overlapping callbacks.
+      if (!localStreamRequest) {
+        localStreamRequest = navigator.mediaDevices.getUserMedia({
+          video: callMediaMode === 'video' ? { facingMode: 'user' } : false,
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+      }
+      try {
+        const acquiredStream = await localStreamRequest;
+        if (!shouldReconnect) {
+          acquiredStream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        localStream = acquiredStream;
+      } finally {
+        localStreamRequest = null;
+      }
       callLocalVideo.srcObject = localStream;
       callLocalVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
       callRemoteVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
@@ -2032,14 +2076,23 @@ async function startVideoCall(isCaller = false) {
       }
     };
   }
-  if (isCaller && pc.signalingState === 'stable') {
-    const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'rtc-offer', offer }));
-    callStatus.textContent = callMediaMode === 'audio' ? '📞 جارٍ طلب المكالمة الصوتية...' : '📹 جارٍ طلب مكالمة الفيديو...';
+  if (isCaller && !callOfferSent && pc.signalingState === 'stable') {
+    callOfferSent = true;
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('إشارة الاتصال غير جاهزة لإرسال طلب المكالمة.');
+      ws.send(JSON.stringify({ type: 'rtc-offer', offer }));
+      callStatus.textContent = callMediaMode === 'audio' ? '📞 جارٍ طلب المكالمة الصوتية...' : '📹 جارٍ طلب مكالمة الفيديو...';
+    } catch (error) {
+      callOfferSent = false;
+      throw error;
+    }
   }
 }
 async function startCall(roomCode, friend, isCaller = false, mode = 'audio') {
   callIsCaller = isCaller;
+  callOfferSent = false;
   callMediaMode = mode === 'video' ? 'video' : 'audio';
   currentRoomCode = String(roomCode).toUpperCase();
   myLang = langA.value || 'ar';
@@ -2069,6 +2122,7 @@ async function startCall(roomCode, friend, isCaller = false, mode = 'audio') {
 }
 function endCall() {
   shouldReconnect = false;
+  callOfferSent = false;
   if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
   stopPing();
   if (ws) { ws.close(); ws = null; }
