@@ -1960,6 +1960,7 @@ async function handleWSMessage(msg) {
     return;
   }
   if (msg.type === 'user_joined') {
+    if (typeof msg.lang === 'string' && msg.lang) remoteSpeechLang = msg.lang.toLowerCase();
     callStatus.textContent = '👋 انضم الصديق';
     if (callIsCaller) {
       setTimeout(() => startVideoCall(true), 300);
