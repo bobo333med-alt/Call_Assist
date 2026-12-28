@@ -369,7 +369,23 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
                 detail=result.stderr.decode("utf-8","ignore")[-500:]
                 raise HTTPException(422,"تعذر استخراج الصوت من الفيديو. "+detail[-250:])
         else:
-            audio_path=source_path
+            # Normalize browser recordings before STT: mono 16 kHz PCM and consistent loudness.
+            # This shared preprocessing is used by Messenger and Face-to-Face without changing their UI flows.
+            normalized_path = source_path + ".normalized.wav"
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            normalized = await asyncio.to_thread(
+                subprocess.run,
+                [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", source_path, "-vn", "-ac", "1", "-ar", "16000",
+                 "-af", "loudnorm=I=-18:TP=-2:LRA=11", "-c:a", "pcm_s16le", normalized_path],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90
+            )
+            if normalized.returncode != 0 or not os.path.exists(normalized_path) or os.path.getsize(normalized_path) < 1000:
+                detail = normalized.stderr.decode("utf-8", "ignore")[-300:]
+                raise HTTPException(422, "تعذر تجهيز التسجيل الصوتي للتعرّف. " + detail[-180:])
+            audio_path = normalized_path
+            log.info("TRANSCRIBE audio_normalized original_bytes=%d normalized_bytes=%d",
+                     len(data), os.path.getsize(audio_path))
         log.info("TRANSCRIBE stt_start bytes=%d", os.path.getsize(audio_path))
         original = ""
         src = (language or "").lower()
@@ -387,6 +403,8 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
                 }
                 if language and language.lower() in WHISPER_LANG_CODES:
                     args["language"] = language.lower()
+                    if language.lower() == "ar":
+                        args["prompt"] = "هذه محادثة طبيعية باللغة العربية، وقد تتضمن لهجة تونسية أو عربية دارجة. اكتب الكلام المسموع كما قيل بدقة، ولا تستبدل الكلمات بتخمينات."
                 # Reuse the rate-aware serialized Whisper request helper.
                 result = await groq_whisper_create(client, args)
             original = (getattr(result, "text", "") or "").strip()
@@ -497,7 +515,7 @@ async def websocket_endpoint(ws: WebSocket,room_code: str):
         if first.get("type")!="join": await ws.close(); return
         name=(first.get("name") or "User")[:30]; lang=first.get("lang","ar"); listen=first.get("listen_lang",lang)
         users=await rooms.join(code,ws,name,lang,listen); joined=True
-        await ws.send_json({"type":"joined","users":[{"name":u["name"],"lang":u["listen_lang"]} for u in users]})
+        await ws.send_json({"type":"joined","users":[{"name":u["name"],"lang":u["lang"],"listen_lang":u["listen_lang"]} for u in users]})
         await rooms.broadcast(code,{"type":"user_joined","name":name},exclude=ws)
         while True:
             msg=await ws.receive_json(); typ=msg.get("type")
