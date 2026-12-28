@@ -52,9 +52,18 @@ def _has_image(messages) -> bool:
     ) for m in messages)
 
 def _payload(messages, model, **kwargs) -> dict:
-    payload = {"model": model, "messages": messages,
-               "temperature": kwargs.get("temperature", 0.1),
-               "max_tokens": kwargs.get("max_tokens", 1000)}
+    max_tokens = kwargs.get("max_tokens", 1000)
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": kwargs.get("temperature", 0.1),
+        "max_completion_tokens": max_tokens,
+    }
+    # Groq's GPT-OSS models separate reasoning from the final answer.
+    # Translation needs only the final text, with minimal reasoning overhead.
+    if str(model).startswith("openai/gpt-oss-"):
+        payload["include_reasoning"] = False
+        payload["reasoning_effort"] = "low"
     if kwargs.get("json_mode"):
         payload["response_format"] = {"type": "json_object"}
     return payload
