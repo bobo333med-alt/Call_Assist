@@ -94,18 +94,20 @@ async def deepgram_transcribe(audio_path: str, language: str = ""):
     detected = (channels[0].get("detected_language", "") if channels else "") or language or ""
     detected = detected.lower()
     aliases = {"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue","russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"}
-    return transcript, aliases.get(detected, detected)
+    detected_code = aliases.get(detected, detected)
+    if normalize_speech_language(language) == "yue" and detected_code == "zh":
+        detected_code = "yue"
+    return transcript, detected_code
 
 
-def is_groq_daily_quota_error(error: Exception) -> bool:
+def is_groq_rate_limit_error(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     if status is None:
         status = getattr(getattr(error, "response", None), "status_code", None)
     if status != 429:
         return False
     message = str(error).lower()
-    markers = ("requests per day", "request per day", "rpd", "daily limit", "daily quota", "quota exceeded")
-    return any(marker in message for marker in markers)
+    return status == 429 or "429" in message or "rate limit" in message
 
 
 async def groq_whisper_create(client, args, max_attempts=3):
@@ -438,7 +440,7 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
                     src = "yue"
                 log.info("TRANSCRIBE groq_whisper_success language=%s chars=%d elapsed=%.2fs", src, len(original), time.monotonic()-started)
             except Exception as primary_error:
-                if not is_groq_daily_quota_error(primary_error) or not deepgram_key:
+                if not is_groq_rate_limit_error(primary_error) or not deepgram_key:
                     raise
                 log.warning("Groq daily Whisper quota exhausted; switching this request to Deepgram Nova-3.")
                 original, detected = await deepgram_transcribe(audio_path, language)
