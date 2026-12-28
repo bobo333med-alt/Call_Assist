@@ -516,7 +516,7 @@ async def websocket_endpoint(ws: WebSocket,room_code: str):
         name=(first.get("name") or "User")[:30]; lang=first.get("lang","ar"); listen=first.get("listen_lang",lang)
         users=await rooms.join(code,ws,name,lang,listen); joined=True
         await ws.send_json({"type":"joined","users":[{"name":u["name"],"lang":u["lang"],"listen_lang":u["listen_lang"]} for u in users]})
-        await rooms.broadcast(code,{"type":"user_joined","name":name},exclude=ws)
+        await rooms.broadcast(code,{"type":"user_joined","name":name,"lang":lang,"listen_lang":listen},exclude=ws)
         while True:
             msg=await ws.receive_json(); typ=msg.get("type")
             if typ=="ping": await ws.send_json({"type":"pong"})
