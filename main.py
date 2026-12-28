@@ -42,6 +42,24 @@ async def transcribe_ingress_diagnostics(request, call_next):
 GROQ_BASE = "https://api.groq.com/openai/v1"
 LANG_NAMES = {"ar":"Arabic","fr":"French","en":"English","de":"German","tr":"Turkish","it":"Italian","zh":"Chinese","ru":"Russian","es":"Spanish","pt":"Portuguese","nl":"Dutch","no":"Norwegian","ja":"Japanese","ko":"Korean","ms":"Malay","yue":"Cantonese","id":"Indonesian","th":"Thai","vi":"Vietnamese","ur":"Urdu","sw":"Swahili"}
 WHISPER_LANG_CODES = frozenset({"ar","fr","en","de","tr","it","zh","ru","es","pt","nl","no","ja","ko","ms","id","th","vi","ur","sw"})
+SPEECH_LANGUAGE_ALIASES = {
+    "arabic":"ar","العربية":"ar","english":"en","anglais":"en","anglais":"en","français":"fr","french":"fr",
+    "german":"de","deutsch":"de","turkish":"tr","türkçe":"tr","italian":"it","italiano":"it",
+    "spanish":"es","español":"es","portuguese":"pt","português":"pt","chinese":"zh","中文":"zh",
+    "russian":"ru","русский":"ru","dutch":"nl","norwegian":"no","japanese":"ja","日本語":"ja",
+    "korean":"ko","한국어":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi",
+    "urdu":"ur","swahili":"sw","cantonese":"yue","粵語":"yue","粤语":"yue"
+}
+
+def normalize_speech_language(value: str) -> str:
+    """Accept language codes, locale tags (fr-FR), or common language names."""
+    raw = (value or "").strip().replace("_", "-").lower()
+    if not raw:
+        return ""
+    if raw in SPEECH_LANGUAGE_ALIASES:
+        return SPEECH_LANGUAGE_ALIASES[raw]
+    base = raw.split("-", 1)[0]
+    return SPEECH_LANGUAGE_ALIASES.get(base, base if base in LANG_NAMES else "")
 TRANS_CACHE = {}
 SESSIONS = {}
 # Groq Whisper free-tier allows 10 requests/minute. Serialize calls and leave headroom.
@@ -54,9 +72,11 @@ async def deepgram_transcribe(audio_path: str, language: str = ""):
     if not key:
         raise RuntimeError("DEEPGRAM_API_KEY is not configured")
     params = {"model": os.getenv("DEEPGRAM_MODEL", "nova-3"), "smart_format": "true", "punctuate": "true"}
-    if language and language.lower() in WHISPER_LANG_CODES:
-        params["language"] = language.lower()
+    normalized_language = normalize_speech_language(language)
+    if normalized_language in WHISPER_LANG_CODES:
+        params["language"] = normalized_language
     else:
+        # Unsupported or ambiguous language tags use provider-side language detection.
         params["detect_language"] = "true"
     with open(audio_path, "rb") as audio:
         payload = audio.read()
@@ -74,18 +94,20 @@ async def deepgram_transcribe(audio_path: str, language: str = ""):
     detected = (channels[0].get("detected_language", "") if channels else "") or language or ""
     detected = detected.lower()
     aliases = {"arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr","italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue","russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko","malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"}
-    return transcript, aliases.get(detected, detected)
+    detected_code = aliases.get(detected, detected)
+    if normalize_speech_language(language) == "yue" and detected_code == "zh":
+        detected_code = "yue"
+    return transcript, detected_code
 
 
-def is_groq_daily_quota_error(error: Exception) -> bool:
+def is_groq_rate_limit_error(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     if status is None:
         status = getattr(getattr(error, "response", None), "status_code", None)
     if status != 429:
         return False
     message = str(error).lower()
-    markers = ("requests per day", "request per day", "rpd", "daily limit", "daily quota", "quota exceeded")
-    return any(marker in message for marker in markers)
+    return status == 429 or "429" in message or "rate limit" in message
 
 
 async def groq_whisper_create(client, args, max_attempts=3):
@@ -369,43 +391,68 @@ async def transcribe_endpoint(file: UploadFile=File(...), target_lang: str=Form(
                 detail=result.stderr.decode("utf-8","ignore")[-500:]
                 raise HTTPException(422,"تعذر استخراج الصوت من الفيديو. "+detail[-250:])
         else:
-            audio_path=source_path
+            # Normalize browser recordings before STT: mono 16 kHz PCM and consistent loudness.
+            # This shared preprocessing is used by Messenger and Face-to-Face without changing their UI flows.
+            normalized_path = source_path + ".normalized.wav"
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            normalized = await asyncio.to_thread(
+                subprocess.run,
+                [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", source_path, "-vn", "-ac", "1", "-ar", "16000",
+                 "-af", "loudnorm=I=-18:TP=-2:LRA=11", "-c:a", "pcm_s16le", normalized_path],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90
+            )
+            if normalized.returncode != 0 or not os.path.exists(normalized_path) or os.path.getsize(normalized_path) < 1000:
+                detail = normalized.stderr.decode("utf-8", "ignore")[-300:]
+                raise HTTPException(422, "تعذر تجهيز التسجيل الصوتي للتعرّف. " + detail[-180:])
+            audio_path = normalized_path
+            log.info("TRANSCRIBE audio_normalized original_bytes=%d normalized_bytes=%d",
+                     len(data), os.path.getsize(audio_path))
         log.info("TRANSCRIBE stt_start bytes=%d", os.path.getsize(audio_path))
         original = ""
-        src = (language or "").lower()
-        if not os.getenv("GROQ_API_KEY"):
-            raise HTTPException(503, "GROQ_API_KEY غير مضبوط على الخادم.")
-        client = AsyncOpenAI(base_url=GROQ_BASE, api_key=os.getenv("GROQ_API_KEY"), timeout=120)
-        src = (language or "").lower()
-        try:
-            with open(audio_path, "rb") as audio:
-                args = {
-                    "model": os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3"),
-                    "file": audio,
-                    "response_format": "verbose_json",
-                    "temperature": 0.0,
-                }
-                if language and language.lower() in WHISPER_LANG_CODES:
-                    args["language"] = language.lower()
-                # Reuse the rate-aware serialized Whisper request helper.
-                result = await groq_whisper_create(client, args)
-            original = (getattr(result, "text", "") or "").strip()
-            detected = (getattr(result, "language", "") or language or "ar").lower()
-            aliases = {
-                "arabic":"ar","english":"en","french":"fr","german":"de","turkish":"tr",
-                "italian":"it","spanish":"es","portuguese":"pt","chinese":"zh","cantonese":"yue",
-                "russian":"ru","dutch":"nl","norwegian":"no","japanese":"ja","korean":"ko",
-                "malay":"ms","indonesian":"id","thai":"th","vietnamese":"vi","urdu":"ur","swahili":"sw"
-            }
-            src = aliases.get(detected, detected)
-            log.info("TRANSCRIBE groq_whisper_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
-        except Exception as primary_error:
-            if not is_groq_daily_quota_error(primary_error) or not os.getenv("DEEPGRAM_API_KEY"):
-                raise
-            log.warning("Groq daily Whisper quota exhausted; switching this request to Deepgram Nova-3.")
+        requested_language = normalize_speech_language(language)
+        src = requested_language
+        result = None
+        groq_key = os.getenv("GROQ_API_KEY", "").strip()
+        deepgram_key = os.getenv("DEEPGRAM_API_KEY", "").strip()
+        if groq_key:
+            client = AsyncOpenAI(base_url=GROQ_BASE, api_key=groq_key, timeout=120)
+            try:
+                with open(audio_path, "rb") as audio:
+                    args = {
+                        "model": os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3"),
+                        "file": audio,
+                        "response_format": "verbose_json",
+                        "temperature": 0.0,
+                    }
+                    whisper_language = "zh" if requested_language == "yue" else requested_language
+                    if whisper_language in WHISPER_LANG_CODES:
+                        args["language"] = whisper_language
+                    if requested_language == "ar":
+                        args["prompt"] = "هذه محادثة طبيعية باللغة العربية، وقد تتضمن لهجة تونسية أو عربية دارجة. اكتب الكلام المسموع كما قيل بدقة، ولا تستبدل الكلمات بتخمينات."
+                    # The multilingual Whisper model handles all supported languages; pass a
+                    # normalized language hint when known and leave detection automatic otherwise.
+                    result = await groq_whisper_create(client, args)
+                original = (getattr(result, "text", "") or "").strip()
+                detected = (getattr(result, "language", "") or whisper_language or requested_language or "").lower()
+                src = normalize_speech_language(detected) or requested_language
+                if requested_language == "yue" and src == "zh":
+                    src = "yue"
+                log.info("TRANSCRIBE groq_whisper_success language=%s chars=%d elapsed=%.2fs", src, len(original), time.monotonic()-started)
+            except Exception as primary_error:
+                if not is_groq_rate_limit_error(primary_error) or not deepgram_key:
+                    raise
+                log.warning("Groq daily Whisper quota exhausted; switching this request to Deepgram Nova-3.")
+                original, detected = await deepgram_transcribe(audio_path, language)
+                src = normalize_speech_language(detected) or requested_language
+                log.info("TRANSCRIBE deepgram_quota_fallback_success language=%s chars=%d elapsed=%.2fs", src, len(original), time.monotonic()-started)
+        elif deepgram_key:
+            log.info("GROQ_API_KEY absent; using configured Deepgram Nova-3 speech recognition.")
             original, detected = await deepgram_transcribe(audio_path, language)
-            src = detected or src or "ar"
-            log.info("TRANSCRIBE deepgram_quota_fallback_success chars=%d elapsed=%.2fs", len(original), time.monotonic()-started)
+            src = normalize_speech_language(detected) or requested_language
+            log.info("TRANSCRIBE deepgram_primary_success language=%s chars=%d elapsed=%.2fs", src, len(original), time.monotonic()-started)
+        else:
+            raise HTTPException(503, "يلزم ضبط GROQ_API_KEY أو DEEPGRAM_API_KEY للتعرّف على الكلام.")
         if not original: return {"original":"","translated":"","reason":"no_speech"}
         if messenger_mode:
             # Port the Chat-Core speech-quality gate to Messenger only.
@@ -497,8 +544,8 @@ async def websocket_endpoint(ws: WebSocket,room_code: str):
         if first.get("type")!="join": await ws.close(); return
         name=(first.get("name") or "User")[:30]; lang=first.get("lang","ar"); listen=first.get("listen_lang",lang)
         users=await rooms.join(code,ws,name,lang,listen); joined=True
-        await ws.send_json({"type":"joined","users":[{"name":u["name"],"lang":u["listen_lang"]} for u in users]})
-        await rooms.broadcast(code,{"type":"user_joined","name":name},exclude=ws)
+        await ws.send_json({"type":"joined","users":[{"name":u["name"],"lang":u["lang"],"listen_lang":u["listen_lang"]} for u in users]})
+        await rooms.broadcast(code,{"type":"user_joined","name":name,"lang":lang,"listen_lang":listen},exclude=ws)
         while True:
             msg=await ws.receive_json(); typ=msg.get("type")
             if typ=="ping": await ws.send_json({"type":"pong"})

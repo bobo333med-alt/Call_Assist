@@ -651,6 +651,7 @@ let isTranslatorMode = false;
 let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false, currentSpeechText = "";
 let myLang = 'ar'; // Speaking language
 let myListenLang = 'ar'; // Listening language
+let remoteSpeechLang = ''; // The other caller's speaking language, supplied by the room handshake
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
 
 let localRecorder = null;
@@ -1949,6 +1950,9 @@ async function handleWSMessage(msg) {
   if (msg.type === 'error') { callStatus.textContent = '⚠️ ' + (msg.message || 'خطأ'); return; }
   if (msg.type === 'joined') {
     hasJoinedOnce = true;
+    const peers = Array.isArray(msg.users) ? msg.users : [];
+    const peer = peers.find(u => u && u.name !== myDisplayName()) || peers.find(u => u && u.lang);
+    remoteSpeechLang = peer && typeof peer.lang === 'string' ? peer.lang.toLowerCase() : '';
     callStatus.textContent = '✅ متصل';
     if (callIsCaller && msg.users && msg.users.length > 1) {
       setTimeout(() => startVideoCall(true), 300);
@@ -1956,6 +1960,7 @@ async function handleWSMessage(msg) {
     return;
   }
   if (msg.type === 'user_joined') {
+    if (typeof msg.lang === 'string' && msg.lang) remoteSpeechLang = msg.lang.toLowerCase();
     callStatus.textContent = '👋 انضم الصديق';
     if (callIsCaller) {
       setTimeout(() => startVideoCall(true), 300);
@@ -2077,6 +2082,7 @@ async function startCall(roomCode, friend, isCaller = false, mode = 'audio') {
   callLocalVideo.style.display = callMediaMode === 'video' ? 'block' : 'none';
   callCamBtn.style.display = callMediaMode === 'video' ? 'flex' : 'none';
   remoteAudioStream = null;
+  remoteSpeechLang = '';
   isCallTranslating = false; callTransBtn.classList.remove('active');
   if (!_chLangPopulated) {
     callLangSelect.innerHTML = '';
@@ -2224,9 +2230,9 @@ async function startRemoteAudioCapture() {
       if (rms > 0.0035) {
         if (rms > currentPeakRms) currentPeakRms = rms;
         silenceStart = Date.now();
-      } else if (Date.now() - silenceStart > 1500 && Date.now() - segmentStartedAt >= 500) {
+      } else if (Date.now() - silenceStart > 2200 && Date.now() - segmentStartedAt >= 700) {
         currentRecorder.stop();
-      } else if (Date.now() - segmentStartedAt >= 12000) {
+      } else if (Date.now() - segmentStartedAt >= 18000) {
         currentRecorder.stop();
       }
     } catch (e) {
@@ -2253,7 +2259,7 @@ async function transcribeRemoteChunk(blob, durationMs = 12000) {
   // يستعمل إعداد اللغة المقابل في واجهة Face-to-Face كأفضل قيمة افتراضية.
   // اترك لغة المصدر فارغة كي يكتشف Whisper لغة الطرف الآخر تلقائياً.
   formData.append('target_lang', myListenLang);
-  formData.append('language', '');
+  formData.append('language', remoteSpeechLang || '');
   formData.append('duration_ms', String(durationMs));
   const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
   if (!response.ok) throw new Error('transcribe HTTP ' + response.status);
