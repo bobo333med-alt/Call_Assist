@@ -61,6 +61,41 @@ def normalize_speech_language(value: str) -> str:
     base = raw.split("-", 1)[0]
     return SPEECH_LANGUAGE_ALIASES.get(base, base if base in LANG_NAMES else "")
 TRANS_CACHE = {}
+SMART_TRANSLATION_API_URL = os.getenv("SMART_TRANSLATION_API_URL", "").strip().rstrip("/")
+SMART_TRANSLATION_API_KEY = os.getenv("SMART_TRANSLATION_API_KEY", "").strip()
+
+async def smart_translation_api(text: str, src: str, tgt: str) -> str:
+    """Use the private Smart Translation API when configured; never expose its key to the browser."""
+    if not SMART_TRANSLATION_API_URL or not SMART_TRANSLATION_API_KEY:
+        return ""
+    payload = {
+        "text": text[:5000],
+        "source_lang": src,
+        "target_lang": tgt,
+        "with_audio": False,
+    }
+    headers = {"x-api-key": SMART_TRANSLATION_API_KEY}
+    timeout = httpx.Timeout(50.0, connect=12.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(
+            f"{SMART_TRANSLATION_API_URL}/v1/translate/text",
+            json=payload,
+            headers=headers,
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(
+            f"Smart Translation API HTTP {response.status_code}: {response.text[:160]}"
+        )
+    result = response.json()
+    translated = (result.get("translated_text") or "").strip()
+    if not translated:
+        raise RuntimeError("Smart Translation API returned an empty translation")
+    log.info(
+        "SMART_TRANSLATION success source=%s target=%s remaining_credits=%s",
+        src, tgt, result.get("remaining_credits", "unknown")
+    )
+    return translated
+
 SESSIONS = {}
 # Groq Whisper free-tier allows 10 requests/minute. Serialize calls and leave headroom.
 _whisper_request_lock = asyncio.Lock()
@@ -300,6 +335,18 @@ async def translate_text(text: str, src: str, tgt: str) -> str:
     if key in TRANS_CACHE: return TRANS_CACHE[key]
     prompt=[{"role":"system","content":f"Translate from {LANG_NAMES.get(src,src)} to {LANG_NAMES.get(tgt,tgt)}. Return ONLY the translation, without explanation."},{"role":"user","content":text[:5000]}]
     try:
+        try:
+            smart_translated = await smart_translation_api(text, src, tgt)
+            if smart_translated:
+                TRANS_CACHE[key] = smart_translated
+                if len(TRANS_CACHE) > 500:
+                    TRANS_CACHE.pop(next(iter(TRANS_CACHE)))
+                return smart_translated
+        except Exception as smart_error:
+            log.warning(
+                "Smart Translation API unavailable; using existing Call Assist translation fallback: %s",
+                str(smart_error)[:180],
+            )
         translated=""
         for attempt in range(2):
             response=await call_ai(prompt, provider="auto", temperature=0.0, max_tokens=1200)
